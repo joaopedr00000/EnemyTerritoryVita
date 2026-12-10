@@ -1,0 +1,75 @@
+name: Vita B001
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: ['src/**', 'Makefile', '.github/workflows/vita-b001.yml']
+permissions:
+  contents: read
+concurrency:
+  group: vita-b001
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      VITASDK: /home/runner/vitasdk
+      VITASDK_CHANNEL: '2026.08'
+      VDPM_NONINTERACTIVE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install VitaSDK and dependencies
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git curl xz-utils zip
+          curl -fsSL https://github.com/vitasdk/vdpm/releases/latest/download/bootstrap-vitasdk.sh -o /tmp/bootstrap-vitasdk.sh
+          bash /tmp/bootstrap-vitasdk.sh
+          export PATH="$VITASDK/bin:$PATH"
+          echo "$VITASDK/bin" >> "$GITHUB_PATH"
+          for pkg in zlib libpng libjpeg-turbo libogg libvorbis speexdsp mpg123 curl taihen SceShaccCgExt vitaShaRK libmathneon vitaGL; do
+            vdpm "$pkg"
+          done
+          arm-vita-eabi-gcc --version
+      - name: Compile engine and native modules
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p out/logs out/ETLegacy/etmain
+          make -j2 vitaET.velf 2>&1 | tee out/logs/engine.log
+          for pair in cgame:cgame ui:ui game:qagame; do
+            dir=${pair%:*}
+            mod=${pair#*:}
+            rm -f src/psp2/psp2_dll_hacks.o
+            make -C "src/$dir" -j2 2>&1 | tee "out/logs/$mod.log"
+            cp "src/$dir/$mod.suprx" "out/ETLegacy/etmain/$mod.mp.arm.suprx"
+          done
+      - name: Package experimental VPK
+        shell: bash
+        run: |
+          set -euxo pipefail
+          vita-make-fself -s vitaET.velf out/eboot.bin
+          vita-mksfoex -s TITLE_ID=WETLEGACY -d ATTRIBUTE2=12 "Enemy Territory Vita" out/param.sfo
+          vita-pack-vpk -s out/param.sfo -b out/eboot.bin out/EnemyTerritoryVita-B001.vpk
+          test -s out/EnemyTerritoryVita-B001.vpk
+          unzip -t out/EnemyTerritoryVita-B001.vpk
+          printf '%s\n' 'Install the VPK. Copy ETLegacy to ux0:data/. Add original pak0.pk3, pak1.pk3, pak2.pk3 into ux0:data/ETLegacy/etmain/. Runtime shader compiler libshacccg.suprx is required. Experimental; not validated on hardware.' > out/INSTALL.txt
+          git rev-parse HEAD > out/commit.txt
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: EnemyTerritoryVita-B001
+          path: |
+            out/EnemyTerritoryVita-B001.vpk
+            out/ETLegacy/
+            out/INSTALL.txt
+            out/commit.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: B001-build-logs
+          path: out/logs/
+          if-no-files-found: warn
