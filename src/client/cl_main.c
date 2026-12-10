@@ -2194,11 +2194,12 @@ void CL_CaptureFrameVideo(void)
  * @param[in] msec
  */
 #ifdef __PSP2__
-static int vitaDlLastTime, vitaDlLastCount, vitaDlLastReport;
+static int vitaDlLastTime, vitaDlLastCount, vitaDlLastReport, vitaDlRetried;
 void VitaDownloadRequested(void)
 {
     vitaDlLastTime = vitaDlLastReport = Sys_Milliseconds();
     vitaDlLastCount = 0;
+    vitaDlRetried = 0;
 }
 static void VitaDownloadWatch(void)
 {
@@ -2214,6 +2215,16 @@ static void VitaDownloadWatch(void)
             cls.download.downloadCount, cls.download.downloadBlock,
             clc.reliableAcknowledge, clc.reliableSequence, clc.netchan.incomingSequence);
         vitaDlLastReport = now;
+    }
+    /* Reliable commands are already resent until acknowledged by the
+     * netchan. Retry once only after acknowledgement and before any data. */
+    if (!vitaDlRetried && !cls.download.downloadBlock &&
+        !cls.download.downloadCount && !cls.download.download &&
+        clc.reliableAcknowledge == clc.reliableSequence &&
+        now - vitaDlLastTime >= 15000) {
+        Com_Printf("Vita download acknowledged but no data; retrying request once\n");
+        CL_AddReliableCommand(va("download %s", cls.download.downloadName));
+        vitaDlRetried = 1;
     }
     if (now - vitaDlLastTime >= 45000) {
         CL_AddReliableCommand("stopdl");

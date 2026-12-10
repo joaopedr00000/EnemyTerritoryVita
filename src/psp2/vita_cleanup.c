@@ -49,8 +49,8 @@ void VitaCleanupStartup(void)
     /* Exact known historical names; no recursion, no wildcards over user data. */
     char path[128];
     for(unsigned n=1;n<BUILD;++n)for(unsigned p=0;p<2;++p){
-        if(boot){snprintf(path,sizeof(path),ROOT "boot-b%03u%s.log",n,p?"-prev":"");RemoveFile(path);}
-        if(engine){snprintf(path,sizeof(path),ROOT "engine-b%03u%s.log",n,p?"-prev":"");RemoveFile(path);}
+        if(boot){snprintf(path,sizeof(path),ROOT "boot-b%03u%s.log",n,p?"-prev":"");if(VitaOldLogName(path+sizeof(ROOT)-1,BUILD))RemoveFile(path); }
+        if(engine){snprintf(path,sizeof(path),ROOT "engine-b%03u%s.log",n,p?"-prev":"");if(VitaOldLogName(path+sizeof(ROOT)-1,BUILD))RemoveFile(path); }
     }
     if(engine){
         RemoveFile(ROOT "log.txt");
