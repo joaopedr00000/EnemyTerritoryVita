@@ -4120,6 +4120,11 @@ static void FS_AddBothGameDirectories(const char *subpath)
 		// fs_homepath is used for all systems
 		// NOTE: same filtering below for mods and basegame
 		FS_AddGameDirectory(fs_basepath->string, subpath);
+#ifdef __PSP2__
+		/* Read-only matching mod assets are installed with the VPK. */
+		if (!Q_stricmp(subpath, DEFAULT_MODGAME))
+			FS_AddGameDirectory("app0:", subpath);
+#endif
 
 		if (fs_homepath->string[0] && Q_stricmp(fs_homepath->string, fs_basepath->string))
 		{

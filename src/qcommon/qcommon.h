@@ -744,7 +744,11 @@ issues.
 */
 
 #define BASEGAME "etmain"
+#ifdef __PSP2__
+#define DEFAULT_MODGAME "legacyvita" /* Isolate bundled Vita assets from desktop mods. */
+#else
 #define DEFAULT_MODGAME "legacy" /// see files.c
+#endif
 
 /**
  * @struct modHash

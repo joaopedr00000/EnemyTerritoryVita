@@ -528,9 +528,9 @@ void VitaBootLog(const char *stage)
 {
 	FILE *log;
 	sceIoMkdir("ux0:data/ETLegacy", 0777);
-	log = fopen("ux0:data/ETLegacy/boot-b002.log", "a");
+	log = fopen("ux0:data/ETLegacy/boot-b003.log", "a");
 	if (log) {
-		fprintf(log, "B002: %s\n", stage);
+		fprintf(log, "B003: %s\n", stage);
 		fclose(log);
 	}
 }
@@ -538,7 +538,7 @@ void VitaBootLog(const char *stage)
 int wolfet_main(SceSize argc, void *argv)
 {
 	int   i;
-	char  commandLine[ MAX_STRING_CHARS ] = { 0 };
+	char  commandLine[ MAX_STRING_CHARS ] = "+set fs_game legacyvita";
 
 	Sys_PlatformInit( );
 
@@ -572,8 +572,8 @@ extern void IN_Init();
 
 int main(int argc, char **argv) {
 	sceIoMkdir("ux0:data/ETLegacy", 0777);
-	remove("ux0:data/ETLegacy/boot-b002-prev.log");
-	rename("ux0:data/ETLegacy/boot-b002.log", "ux0:data/ETLegacy/boot-b002-prev.log");
+	remove("ux0:data/ETLegacy/boot-b003-prev.log");
+	rename("ux0:data/ETLegacy/boot-b003.log", "ux0:data/ETLegacy/boot-b003-prev.log");
 	remove("ux0:data/ETLegacy/log-prev.txt");
 	rename("ux0:data/ETLegacy/log.txt", "ux0:data/ETLegacy/log-prev.txt");
 	VitaBootLog("application started");

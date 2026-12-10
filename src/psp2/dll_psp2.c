@@ -85,8 +85,22 @@ void *dlopen( const char *name, int flag )
 	dll_t *old = dlfind( name );
 	if( old ) { old->refcnt++; return old; }
 
-	char fullpath[128];
-	sprintf(fullpath, "ux0:data/ETLegacy/etmain/%s", name);
+	char fullpath[256];
+	SceIoStat st;
+	extern void log2file(const char *format, ...);
+	/* Native modules must match the executable, not a separately installed mod. */
+	if (!strcmp(name, "ui.mp.arm.suprx") || !strcmp(name, "cgame.mp.arm.suprx") || !strcmp(name, "qagame.mp.arm.suprx")) {
+		snprintf(fullpath, sizeof(fullpath), "app0:/modules/%s", name);
+	} else {
+		snprintf(fullpath, sizeof(fullpath), "ux0:/data/ETLegacy/etmain/%s", name);
+	}
+	log2file("Module load: %s", fullpath);
+	if (sceIoGetstat(fullpath, &st) < 0) {
+		snprintf(dll_err_buf, sizeof(dll_err_buf), "Missing native module: %s", fullpath);
+		dll_err = dll_err_buf;
+		return NULL;
+	}
+	log2file("Module exists: %s (%llu bytes)", fullpath, (unsigned long long)st.st_size);
 
 	modarg.imports = sys_exports;
 	modarg.exports = NULL;
@@ -95,6 +109,7 @@ void *dlopen( const char *name, int flag )
 	modarg_t *arg = &modarg;
 	SceUID h = sceKernelLoadStartModule( fullpath, sizeof( arg ), &arg, 0, NULL, &status );
 
+	log2file("Module start: %s handle=0x%08X status=0x%08X", fullpath, (unsigned int)h, (unsigned int)status);
 	if( !h ) { dll_err = "dlopen(): something went wrong"; return NULL; }
 	if( h < 0 )
 	{
@@ -117,7 +132,7 @@ void *dlopen( const char *name, int flag )
 
 	dll_t *new = calloc( 1, sizeof( dll_t ) );
 	if( !new ) { dll_err = "dlopen(): out of memory";  return NULL; }
-	snprintf( new->name, MAX_DLNAMELEN, name );
+	snprintf( new->name, MAX_DLNAMELEN, "%s", name );
 	new->handle = h;
 	new->exp = modarg.exports;
 	new->refcnt = 1;

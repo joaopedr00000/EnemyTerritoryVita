@@ -1,4 +1,4 @@
-name: Vita B002
+name: Vita B003
 on:
   workflow_dispatch:
   push:
@@ -57,10 +57,23 @@ jobs:
           set -euxo pipefail
           vita-make-fself -s vitaET.velf out/eboot.bin
           vita-mksfoex -s TITLE_ID=WETLEGACY -d ATTRIBUTE2=12 "Enemy Territory Vita" out/param.sfo
-          vita-pack-vpk -s out/param.sfo -b out/eboot.bin out/EnemyTerritoryVita-B002.vpk
-          test -s out/EnemyTerritoryVita-B002.vpk
-          unzip -t out/EnemyTerritoryVita-B002.vpk
-          printf '%s\n' 'Install the VPK. Copy ETLegacy to ux0:data/. Add original pak0.pk3, pak1.pk3, pak2.pk3 into ux0:data/ETLegacy/etmain/. Runtime shader compiler libshacccg.suprx is required. Experimental; not validated on hardware.' > out/INSTALL.txt
+          mkdir -p out/legacyvita
+          (cd etmain && zip -q -r ../out/legacyvita/pak3_vita.pk3 .)
+          unzip -tq out/legacyvita/pak3_vita.pk3
+          vita-pack-vpk -s out/param.sfo -b out/eboot.bin \
+            -a out/ETLegacy/etmain/ui.mp.arm.suprx=modules/ui.mp.arm.suprx \
+            -a out/ETLegacy/etmain/cgame.mp.arm.suprx=modules/cgame.mp.arm.suprx \
+            -a out/ETLegacy/etmain/qagame.mp.arm.suprx=modules/qagame.mp.arm.suprx \
+            -a out/legacyvita/pak3_vita.pk3=legacyvita/pak3_vita.pk3 \
+            out/EnemyTerritoryVita-B003.vpk
+          for entry in modules/ui.mp.arm.suprx modules/cgame.mp.arm.suprx modules/qagame.mp.arm.suprx legacyvita/pak3_vita.pk3; do
+            unzip -p out/EnemyTerritoryVita-B003.vpk "$entry" > out/verify.bin
+            test -s out/verify.bin
+          done
+          rm out/verify.bin
+          test -s out/EnemyTerritoryVita-B003.vpk
+          unzip -t out/EnemyTerritoryVita-B003.vpk
+          printf '%s\n' 'Install the VPK over B002. Native modules and matching source-tree mod assets are bundled. Keep existing saves. Add original pak0.pk3, pak1.pk3, pak2.pk3 into ux0:data/ETLegacy/etmain/. Runtime shader compiler libshacccg.suprx is required. Experimental; not validated on hardware.' > out/INSTALL.txt
           git rev-parse HEAD > out/commit.txt
           mkdir -p out/symbols
           cp vitaET.elf.unstripped.elf out/symbols/
@@ -72,22 +85,21 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: EnemyTerritoryVita-B002
+          name: EnemyTerritoryVita-B003
           path: |
-            out/EnemyTerritoryVita-B002.vpk
-            out/ETLegacy/
+            out/EnemyTerritoryVita-B003.vpk
             out/INSTALL.txt
             out/commit.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: B002-debug-symbols
+          name: B003-debug-symbols
           path: out/symbols/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: B002-build-logs
+          name: B003-build-logs
           path: out/logs/
           if-no-files-found: warn
