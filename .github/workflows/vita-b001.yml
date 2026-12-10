@@ -38,14 +38,19 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir -p out/logs out/ETLegacy/etmain
-          make -k -j4 vitaET.velf 2>&1 | tee out/logs/engine.log
+          failed=0
+          make -k -j4 vitaET.velf 2>&1 | tee out/logs/engine.log || failed=1
           for pair in cgame:cgame ui:ui game:qagame; do
             dir=${pair%:*}
             mod=${pair#*:}
             rm -f src/psp2/psp2_dll_hacks.o
-            make -C "src/$dir" -k -j4 2>&1 | tee "out/logs/$mod.log"
-            cp "src/$dir/$mod.suprx" "out/ETLegacy/etmain/$mod.mp.arm.suprx"
+            if make -C "src/$dir" -k -j4 2>&1 | tee "out/logs/$mod.log"; then
+              cp "src/$dir/$mod.suprx" "out/ETLegacy/etmain/$mod.mp.arm.suprx"
+            else
+              failed=1
+            fi
           done
+          test "$failed" -eq 0
       - name: Package experimental VPK
         shell: bash
         run: |
