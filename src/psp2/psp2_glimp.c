@@ -210,9 +210,10 @@ void GLimp_Init(glconfig_t *glConfig, windowContext_t *context)
 	glConfig->isFullscreen = qtrue;
 	
 	if (!inited){
-		/* Retain native dialog headroom instead of claiming every graphics pool. */
+		/* Leave 96 MiB of user memory for on-demand native VM loading.
+         * Keep the CDRAM and contiguous reserves for native dialogs. */
         vglInitWithCustomThreshold(0x10000, glConfig->vidWidth, glConfig->vidHeight,
-            32*1024*1024, 8*1024*1024, 8*1024*1024,
+            96*1024*1024, 8*1024*1024, 8*1024*1024,
             0x7fffffff, SCE_GXM_MULTISAMPLE_2X);
 		Ren_Print("vitaGL initialized successfully!\n");
 		VitaBootLog("vitaGL context initialized (MSAA 2x)");

@@ -1,13 +1,13 @@
 name: Vita3K menu laboratory
 on:
   workflow_run:
-    workflows: ["Vita B012"]
+    workflows: ["Vita B013"]
     types: [completed]
     branches: [master]
   workflow_dispatch:
     inputs:
       run_id:
-        description: "Successful B012 build run ID"
+        description: "Successful B013 build run ID"
         required: true
         type: string
 permissions:
@@ -22,19 +22,19 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: EnemyTerritoryVita-B012
+          name: EnemyTerritoryVita-B013
           path: lab/input
           run-id: ${{ github.event.inputs.run_id || github.event.workflow_run.id }}
           github-token: ${{ github.token }}
       - name: Boot in rolling Linux environment
         shell: bash
         run: |
-          docker run --rm -e ET_LAB_PROFILE=1 -v "$PWD:/work" -w /work archlinux:latest bash -lc 'pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth xorg-xdpyinfo xdotool imagemagick mesa-utils mesa vulkan-swrast vulkan-tools qt6-base qt6-multimedia qt6-svg ffmpeg sdl3 unzip curl openssl && bash tools/vita3k-smoke.sh lab/input/EnemyTerritoryVita-B012.vpk'
+          docker run --rm -e ET_LAB_PROFILE=1 -v "$PWD:/work" -w /work archlinux:latest bash -lc 'pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth xorg-xdpyinfo xdotool imagemagick mesa-utils mesa vulkan-swrast vulkan-tools qt6-base qt6-multimedia qt6-svg ffmpeg sdl3 unzip curl openssl && bash tools/vita3k-smoke.sh lab/input/EnemyTerritoryVita-B013.vpk'
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: EnemyTerritoryVita-B012
-          path: lab/input/EnemyTerritoryVita-B012.vpk
+          name: EnemyTerritoryVita-B013
+          path: lab/input/EnemyTerritoryVita-B013.vpk
       - uses: actions/upload-artifact@v4
         if: always()
         with:

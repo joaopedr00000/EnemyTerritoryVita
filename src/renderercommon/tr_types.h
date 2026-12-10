@@ -141,7 +141,11 @@ typedef enum
 /// having bone names for each refEntity_t takes several MiBs
 /// in backEndData_t so only use it for debugging and development
 /// enabling this will show the bone names with r_showSkeleton 1
+/* Vita uses rendererGLES (MDX/MDS), not renderer2's alternate skeleton.
+ * Every native module is rebuilt with this same ABI. */
+#if !defined(__PSP2__)
 #define USE_REFENTITY_ANIMATIONSYSTEM 1 // renderer2
+#endif
 //#define REFBONE_NAMES 1
 
 #if defined(USE_REFENTITY_ANIMATIONSYSTEM)

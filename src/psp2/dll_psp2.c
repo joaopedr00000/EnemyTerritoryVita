@@ -107,7 +107,10 @@ void *dlopen( const char *name, int flag )
 
 	int status = 0;
 	modarg_t *arg = &modarg;
-	SceUID h = sceKernelLoadStartModule( fullpath, sizeof( arg ), &arg, 0, NULL, &status );
+	extern void VitaMemoryLog(const char *);
+    VitaMemoryLog("before module load");
+    SceUID h = sceKernelLoadStartModule( fullpath, sizeof( arg ), &arg, 0, NULL, &status );
+    VitaMemoryLog("after module load");
 
 	log2file("Module start: %s handle=0x%08X status=0x%08X", fullpath, (unsigned int)h, (unsigned int)status);
 	if( !h ) { dll_err = "dlopen(): something went wrong"; return NULL; }

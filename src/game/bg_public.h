@@ -2088,7 +2088,13 @@ typedef enum
 //==================================================================
 // New Animation Scripting Defines
 
+/* Standard ET player models share animation scripts. Keep the parser's
+ * per-model limits and protocol constants intact, but bound the resident pool. */
+#ifdef __PSP2__
+#define MAX_ANIMSCRIPT_MODELS               8
+#else
 #define MAX_ANIMSCRIPT_MODELS               32
+#endif
 #define MAX_ANIMSCRIPT_ITEMS_PER_MODEL      2048
 #define MAX_MODEL_ANIMATIONS                512    ///< animations per model
 #define MAX_ANIMSCRIPT_ANIMCOMMANDS         8

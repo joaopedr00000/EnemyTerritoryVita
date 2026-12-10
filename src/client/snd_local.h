@@ -271,8 +271,12 @@ typedef struct
 } streamingSound_t;
 
 #define MAX_RAW_SAMPLES 16384
-#define MAX_RAW_STREAMS 128
 #define MAX_STREAMING_SOUNDS 12
+#if defined(__PSP2__) && !defined(USE_VOIP)
+#define MAX_RAW_STREAMS MAX_STREAMING_SOUNDS
+#else
+#define MAX_RAW_STREAMS 128
+#endif
 
 #define RAW_STREAM_MUSIC 0
 #ifdef USE_VOIP

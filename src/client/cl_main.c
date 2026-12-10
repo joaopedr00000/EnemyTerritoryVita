@@ -688,7 +688,17 @@ void CL_Disconnect(qboolean showMainMenu)
 
 		// shutdown the UI
 		CL_ShutdownUI();
-
+#ifdef __PSP2__
+        /* Our native UI must use its matching packaged assets after leaving
+         * a remote mod. Never change the server's pure list while connected. */
+        if (showMainMenu && !cls.download.bWWWDlDisconnected &&
+            !com_sv_running->integer &&
+            Q_stricmp(Cvar_VariableString("fs_game"), DEFAULT_MODGAME)) {
+            Cvar_Set("fs_game", DEFAULT_MODGAME);
+            FS_Restart(0);
+            Com_Printf("Vita: restored bundled menu resources after disconnect\n");
+        }
+#endif
 		// init the UI
 		CL_InitUI();
 	}
