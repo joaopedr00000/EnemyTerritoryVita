@@ -96,3 +96,20 @@ change("client/cl_cgame.c", "VM_Call( cgvm, CG_DRAW_ACTIVE_FRAME, cl.serverTime,
         wetActive = qfalse;
     }
 #endif""")
+
+# Original OpenGL renderer: use vitaGL's linked fixed-function API.
+change("renderer/qgl.h", "#if defined( __LINT__ )\n\n#include <GL/gl.h>", "#if defined(__PSP2__)\n#include <vitaGL.h>\n#elif defined( __LINT__ )\n\n#include <GL/gl.h>")
+# vitaGL supports indexed triangles directly, not glArrayElement.
+change("renderer/tr_shade.c", "primitives = r_primitives->integer;", """#ifdef __PSP2__
+    qglDrawElements(GL_TRIANGLES, numIndexes, GL_INDEX_TYPE, indexes);
+    return;
+#else
+    primitives = r_primitives->integer;""")
+change("renderer/tr_shade.c", "// anything else will cause no drawing\n}", "// anything else will cause no drawing\n#endif\n}")
+# Desktop debug text and front-buffer selection are not needed for gameplay.
+change("renderer/tr_main.c", "qglRasterPos3fv( org );", "#ifndef __PSP2__\n    qglRasterPos3fv( org );")
+change("renderer/tr_main.c", "qglPopAttrib();", "qglPopAttrib();\n#endif")
+change("renderer/tr_backend.c", "qglDrawBuffer( cmd->buffer );", "#ifndef __PSP2__\n    qglDrawBuffer( cmd->buffer );\n#endif")
+change("renderer/tr_image.c", "qglTexParameterfv( GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, borderColor );", "#ifndef __PSP2__\n    qglTexParameterfv( GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, borderColor );\n#endif")
+# Avoid legacy numeric internal texture formats; keep actual RGBA content.
+change("renderer/tr_image.c", "if ( ( scaled_width == width ) &&", "#ifdef __PSP2__\n    internalFormat = GL_RGBA;\n#endif\n\n    if ( ( scaled_width == width ) &&")

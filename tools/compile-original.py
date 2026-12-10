@@ -30,7 +30,10 @@ groups={
  "engine-core":(sorted((src/"client").glob("*.c"))+sorted((src/"server").glob("*.c"))+
                 [p for p in sorted((src/"qcommon").glob("*.c")) if p.name not in {"vm_x86.c","dl_main.c","dl_main_stubs.c"}]+
                 [src/"game/q_math.c",src/"game/q_shared.c"],["-DDLL_ONLY"]),
- "platform":([root/"vita/vita_paths.c",root/"vita/vita_diagnostics.c"],[])
+ "renderer":([p for p in project_sources("renderer/renderer.vcproj") if p.parent.name in {"renderer","jpeg-6"}],[]),
+ "botlib":([p for p in sorted((src/"botlib").glob("*.c")) if p.name!="botlib_stub.c"],[]),
+ "splines":(sorted((src/"splines").glob("*.cpp")),[]),
+ "platform":(sorted((root/"vita").glob("*.c")),[])
 }
 cc=os.environ.get("CC","arm-vita-eabi-gcc")
 flags=["-std=gnu99","-D__PSP2__","-DNDEBUG","-mcpu=cortex-a9","-mfpu=neon",
@@ -42,7 +45,9 @@ def run(task):
     relative=p.relative_to(root)
     obj=out/group/relative.with_suffix(".o")
     obj.parent.mkdir(parents=True,exist_ok=True)
-    cmd=[cc,*flags,*extra,"-c",str(p),"-o",str(obj)]
+    compiler=cc if p.suffix==".c" else "arm-vita-eabi-g++"
+    unitflags=flags if p.suffix==".c" else [a for a in flags if a!="-std=gnu99"]+["-std=gnu++11","-fpermissive","-fno-exceptions"]
+    cmd=[compiler,*unitflags,*extra,"-c",str(p),"-o",str(obj)]
     proc=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors="replace")
     log=out/"logs"/(group+"-"+str(relative).replace("/","_")+".log")
     log.write_text(" ".join(cmd)+"\n"+proc.stdout)
@@ -57,5 +62,32 @@ for group in groups:
     if objs:
         with (out/"logs"/(group+"-size.txt")).open("w") as f:
             subprocess.run(["arm-vita-eabi-size",*objs],stdout=f,check=True)
-print(f"Original ARM compile inventory: {len(results)-failed}/{len(results)} units compiled. No VPK generated.")
-sys.exit(bool(failed))
+print(f"Original ARM compile inventory: {len(results)-failed}/{len(results)} units compiled.")
+if failed: sys.exit(1)
+def checked(cmd):
+    print(" ".join(map(str,cmd)),flush=True)
+    subprocess.run([str(x) for x in cmd],check=True)
+native=[]
+for group in ("ui","cgame","qagame"):
+    objs=[obj for g,obj,code in results if g==group]
+    raw=out/(group+".raw.o")
+    namespaced=out/(group+".native.o")
+    checked(["arm-vita-eabi-ld","-r","-o",raw,*objs])
+    symbols=subprocess.check_output(["arm-vita-eabi-nm","-g","--defined-only",str(raw)],text=True)
+    mapping=out/(group+".map")
+    mapping.write_text("".join(f"{p[-1]} wet_{group}_{p[-1]}\n" for line in symbols.splitlines() if len(p:=line.split())==3))
+    checked(["arm-vita-eabi-objcopy","--redefine-syms="+str(mapping),raw,namespaced])
+    native.append(namespaced)
+engine=[obj for g,obj,code in results if g not in ("ui","cgame","qagame")]
+elf=out/"Original-ET.elf"
+checked(["arm-vita-eabi-g++","-mcpu=cortex-a9","-mfpu=neon","-mfloat-abi=softfp","-Wl,-q","-o",elf,*engine,*native,
+         "-Wl,--start-group","-lvitaGL","-lvitashark","-lSceShaccCgExt","-lcurl","-lssl","-lcrypto","-lz","-lm","-lc","-lstdc++","-lpthread",
+         "-lSceDisplay_stub","-lSceGxm_stub","-lSceCtrl_stub","-lSceAudio_stub","-lSceSysmodule_stub","-lSceNet_stub","-lSceNetCtl_stub","-lScePower_stub","-lSceAppMgr_stub","-lSceAppUtil_stub","-lSceLibKernel_stub","-lSceIofilemgr_stub","-lSceSysmem_stub","-lSceCommonDialog_stub","-lSceShaccCg_stub","-lSceKernelDmacMgr_stub","-ltaihen_stub","-Wl,--end-group"])
+checked(["arm-vita-eabi-size",elf])
+checked(["vita-elf-create",elf,out/"Original-ET.velf"])
+checked(["vita-make-fself","-s",out/"Original-ET.velf",out/"eboot.bin"])
+checked(["vita-mksfoex","-s","TITLE_ID=WFET00001","-s","APP_VER=00.05","-d","ATTRIBUTE2=12","Wolfenstein Enemy Territory",out/"param.sfo"])
+checked(["vita-pack-vpk","-s",out/"param.sfo","-b",out/"eboot.bin",out/"Original-ET.vpk"])
+checked(["unzip","-t",out/"Original-ET.vpk"])
+print("INTERNAL CANDIDATE ONLY: gameplay not yet validated.")
+

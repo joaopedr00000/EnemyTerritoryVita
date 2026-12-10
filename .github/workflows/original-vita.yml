@@ -1,4 +1,4 @@
-name: Original ET O004 ARM compile
+name: Original ET O005 ARM compile
 on:
   push:
     branches: [original-et]
@@ -28,12 +28,19 @@ jobs:
           echo "$VITASDK/bin" >> "$GITHUB_PATH"
           vdpm zlib
           vdpm curl
+          for pkg in taihen SceShaccCgExt vitaShaRK vitaGL; do vdpm "$pkg"; done
           arm-vita-eabi-gcc --version
-      - name: Compile original ARM source groups
+      - name: Compile, link and package original ET candidate
         run: python3 tools/compile-original.py
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: Original-ET-internal-candidate
+          path: out/Original-ET.vpk
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: O001-original-compile-diagnostics
+          name: O005-original-compile-diagnostics
           path: out/logs/
           if-no-files-found: warn
