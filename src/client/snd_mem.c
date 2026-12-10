@@ -37,7 +37,7 @@
 #include "snd_codec.h"
 
 #ifdef __PSP2__
-#define DEF_COMSOUNDMEGS "8"
+#define DEF_COMSOUNDMEGS "4"
 #else
 #define DEF_COMSOUNDMEGS "24"
 #endif
@@ -101,7 +101,7 @@ void SND_setup(void)
 #ifdef __PSP2__
 	// Reserve enough heap for renderer and native VM state on fresh installs.
 	if (scs < 512) scs = 512;
-	if (scs > 8 * 512) scs = 8 * 512;
+	if (scs > 4 * 512) scs = 4 * 512;
 	buffer = NULL;
 	while (scs >= 512 && !(buffer = Com_Allocate(scs * sizeof(sndBuffer))))
 		scs /= 2;

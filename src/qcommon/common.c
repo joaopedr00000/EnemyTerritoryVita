@@ -65,10 +65,15 @@ int demo_protocols[] =
 // #define MAX_NUM_ARGVS   50
 
 #define MIN_DEDICATED_COMHUNKMEGS   1
+#if defined(__PSP2__)
+#define MIN_COMHUNKMEGS             48
+#define DEF_COMHUNKMEGS             48
+#else
 #define MIN_COMHUNKMEGS             64
+#endif
 
 #if defined(__PSP2__)
-#define DEF_COMHUNKMEGS             64
+/* Set above. */
 #elif defined(FEATURE_RENDERER2)
 #define DEF_COMHUNKMEGS             512
 #else
@@ -76,7 +81,11 @@ int demo_protocols[] =
 #endif
 
 //#ifdef DEDICATED
+#ifdef __PSP2__
+#define DEF_COMZONEMEGS             16
+#else
 #define DEF_COMZONEMEGS             24
+#endif
 //#else
 //#define DEF_COMZONEMEGS             64
 //#endif
@@ -1699,6 +1708,10 @@ void Com_InitZoneMemory(void)
 	cv = Cvar_Get("com_zoneMegs", DEF_COMZONEMEGS_S, CVAR_LATCH | CVAR_ARCHIVE);
 
 	Com_Printf("Zone megs: %d\n", cv->integer);
+	#ifdef __PSP2__
+	s_zoneTotal = 16 * 1024 * 1024;
+	Cvar_SetValue("com_zoneMegs", 16);
+#else
 	if (cv->integer < DEF_COMZONEMEGS)
 	{
 		Cvar_Set("com_zoneMegs", DEF_COMZONEMEGS_S);
@@ -1709,6 +1722,7 @@ void Com_InitZoneMemory(void)
 		s_zoneTotal = 1024 * 1024 * cv->integer;
 	}
 
+#endif
 	mainzone = calloc(s_zoneTotal, 1);
 	if (!mainzone)
 	{
@@ -1846,11 +1860,11 @@ void Com_InitHunkMemory(void)
 	}
 
 	#ifdef __PSP2__
-	if (cv->integer > 80) {
-		Com_Printf("Vita: limiting hunk to 80 MB for sound and renderer headroom\n");
-		Cvar_SetValue("com_hunkMegs", 80);
-	}
-#endif
+    /* The menu diagnostic must also be safe with old desktop profile values. */
+    s_hunkTotal = 48 * 1024 * 1024;
+    Cvar_SetValue("com_hunkMegs", 48);
+    Com_Printf("Vita hunk budget: 48 MiB\n");
+#else
 	if (cv->integer < nMinAlloc)
 	{
 		s_hunkTotal = 1024 * 1024 * nMinAlloc;
@@ -1862,6 +1876,7 @@ void Com_InitHunkMemory(void)
 		s_hunkTotal = cv->integer * 1024 * 1024;
 	}
 
+#endif
 	s_hunkData = calloc(s_hunkTotal + 31, 1);
 	if (!s_hunkData)
 	{

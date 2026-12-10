@@ -63,28 +63,19 @@ void *imageBufferPtr[BUFFER_MAX_TYPES] = { NULL, NULL, NULL };
  */
 void *R_GetImageBuffer(int size, bufferMemType_t bufferType, const char *filename)
 {
-	if (imageBufferSize[bufferType] < R_IMAGE_BUFFER_SIZE && size <= imageBufferSize[bufferType])
-	{
-		imageBufferSize[bufferType] = R_IMAGE_BUFFER_SIZE;
-		imageBufferPtr[bufferType]  = Com_Allocate(imageBufferSize[bufferType]);
-	}
-	if (size > imageBufferSize[bufferType])       // it needs to grow
-	{
-		if (imageBufferPtr[bufferType])
-		{
-			Com_Dealloc(imageBufferPtr[bufferType]);
-		}
-
-		imageBufferSize[bufferType] = size;
-		imageBufferPtr[bufferType]  = Com_Allocate(imageBufferSize[bufferType]);
-	}
-
-	if (!imageBufferPtr[bufferType])
-	{
-		Ren_Drop("R_GetImageBuffer: unable to allocate buffer for image %s with size: %i\n", filename, size);
-	}
-
-	return imageBufferPtr[bufferType];
+    if (size <= 0 || (unsigned)bufferType >= BUFFER_MAX_TYPES)
+        Ren_Fatal("Invalid image buffer request: %s (%d)", filename, size);
+    if (!imageBufferPtr[bufferType] || size > imageBufferSize[bufferType])
+    {
+        Com_Dealloc(imageBufferPtr[bufferType]);
+        imageBufferPtr[bufferType] = NULL;
+        imageBufferSize[bufferType] = 0;
+        imageBufferPtr[bufferType] = Com_Allocate(size);
+        if (!imageBufferPtr[bufferType])
+            Ren_Fatal("R_GetImageBuffer: unable to allocate %d bytes for %s", size, filename);
+        imageBufferSize[bufferType] = size;
+    }
+    return imageBufferPtr[bufferType];
 }
 
 /**
@@ -688,7 +679,7 @@ static void Upload32(unsigned *data,
 
 	if (scaled_width != width || scaled_height != height)
 	{
-		resampledBuffer = ri.Hunk_AllocateTempMemory(sizeof(unsigned) * scaled_width * scaled_height * 4);
+		resampledBuffer = ri.Hunk_AllocateTempMemory(sizeof(unsigned) * scaled_width * scaled_height);
 		ResampleTexture(data, width, height, resampledBuffer, scaled_width, scaled_height);
 		data   = resampledBuffer;
 		width  = scaled_width;
@@ -1098,6 +1089,10 @@ image_t *R_FindImageFile(const char *name, qboolean mipmap, qboolean allowPicmip
 	}
 
 	image = R_CreateImage(name, pic, width, height, mipmap, allowPicmip, glWrapClampMode);
+#ifdef __PSP2__
+	// Upload is complete; decoded source buffers are no longer needed.
+	R_FreeImageBuffer();
+#endif
 
 	// no texture compression
 	if (lightmap)
