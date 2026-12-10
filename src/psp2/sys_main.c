@@ -238,7 +238,7 @@ void VitaLogWrite(const char *path, const char *msg)
 void VitaBootLog(const char *stage);
 void Sys_Print( const char *msg )
 {
-	VitaLogWrite("ux0:/data/ETLegacy/engine-b005.log", msg);
+	VitaLogWrite("ux0:/data/ETLegacy/engine-b006.log", msg);
 	CON_Print( msg );
 }
 
@@ -567,8 +567,8 @@ main
 void VitaBootLog(const char *stage)
 {
     char msg[1200];
-    snprintf(msg, sizeof(msg), "B005: %s\n", stage);
-    VitaLogWrite("ux0:/data/ETLegacy/boot-b005.log", msg);
+    snprintf(msg, sizeof(msg), "B006: %s\n", stage);
+    VitaLogWrite("ux0:/data/ETLegacy/boot-b006.log", msg);
 }
 
 int wolfet_main(SceSize argc, void *argv)
@@ -608,11 +608,11 @@ extern void IN_Init();
 
 int main(int argc, char **argv) {
 	sceIoMkdir("ux0:data/ETLegacy", 0777);
-	sceIoRemove("ux0:/data/ETLegacy/boot-b005-prev.log");
-    sceIoRename("ux0:/data/ETLegacy/boot-b005.log", "ux0:/data/ETLegacy/boot-b005-prev.log");
-    sceIoRemove("ux0:/data/ETLegacy/engine-b005-prev.log");
-    sceIoRename("ux0:/data/ETLegacy/engine-b005.log", "ux0:/data/ETLegacy/engine-b005-prev.log");
-    VitaLogWrite("ux0:/data/ETLegacy/engine-b005.log", "B005: new session\n");
+	sceIoRemove("ux0:/data/ETLegacy/boot-b006-prev.log");
+    sceIoRename("ux0:/data/ETLegacy/boot-b006.log", "ux0:/data/ETLegacy/boot-b006-prev.log");
+    sceIoRemove("ux0:/data/ETLegacy/engine-b006-prev.log");
+    sceIoRename("ux0:/data/ETLegacy/engine-b006.log", "ux0:/data/ETLegacy/engine-b006-prev.log");
+    VitaLogWrite("ux0:/data/ETLegacy/engine-b006.log", "B006: new session\n");
 	VitaBootLog("application started");
     {
         const char *files[] = {"app0:/legacyvita/pak3_vita.pk3"};

@@ -1,4 +1,4 @@
-name: Vita B005
+name: Vita B006
 on:
   workflow_dispatch:
   push:
@@ -55,15 +55,15 @@ jobs:
           unzip -tq out/legacyvita/pak3_vita.pk3
           vita-pack-vpk -s out/param.sfo -b out/eboot.bin \
             -a out/legacyvita/pak3_vita.pk3=legacyvita/pak3_vita.pk3 \
-            out/EnemyTerritoryVita-B005.vpk
+            out/EnemyTerritoryVita-B006.vpk
           for entry in eboot.bin legacyvita/pak3_vita.pk3; do
-            unzip -p out/EnemyTerritoryVita-B005.vpk "$entry" > out/verify.bin
+            unzip -p out/EnemyTerritoryVita-B006.vpk "$entry" > out/verify.bin
             test -s out/verify.bin
           done
           rm out/verify.bin
-          test -s out/EnemyTerritoryVita-B005.vpk
-          unzip -t out/EnemyTerritoryVita-B005.vpk
-          printf '%s\n' 'Install the VPK over B004. The three native VMs are linked into eboot.bin; matching source-tree assets are bundled. Keep existing saves. Add original pak0.pk3, pak1.pk3, pak2.pk3 into ux0:data/ETLegacy/etmain/. Runtime shader compiler libshacccg.suprx is required. Experimental; not validated on hardware.' > out/INSTALL.txt
+          test -s out/EnemyTerritoryVita-B006.vpk
+          unzip -t out/EnemyTerritoryVita-B006.vpk
+          printf '%s\n' 'Install the VPK over B005. The three native VMs are linked into eboot.bin; matching source-tree assets are bundled. Keep existing saves. Add original pak0.pk3, pak1.pk3, pak2.pk3 into ux0:data/ETLegacy/etmain/. Runtime shader compiler libshacccg.suprx is required. Experimental; not validated on hardware.' > out/INSTALL.txt
           git rev-parse HEAD > out/commit.txt
           mkdir -p out/symbols
           cp vitaET.elf.unstripped.elf out/symbols/
@@ -75,21 +75,21 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: EnemyTerritoryVita-B005
+          name: EnemyTerritoryVita-B006
           path: |
-            out/EnemyTerritoryVita-B005.vpk
+            out/EnemyTerritoryVita-B006.vpk
             out/INSTALL.txt
             out/commit.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: B005-debug-symbols
+          name: B006-debug-symbols
           path: out/symbols/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: B005-build-logs
+          name: B006-build-logs
           path: out/logs/
           if-no-files-found: warn

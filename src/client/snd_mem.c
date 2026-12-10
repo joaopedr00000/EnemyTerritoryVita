@@ -94,11 +94,21 @@ void SND_setup(void)
 
 	cv  = Cvar_Get("com_soundMegs", DEF_COMSOUNDMEGS, CVAR_LATCH | CVAR_ARCHIVE);
 	scs = (cv->integer * 512); // q3 uses a value of 1536 - reverted to genuine ET value
-
+#ifdef __vita__
+	// Reserve enough heap for renderer and native VM state on fresh installs.
+	if (scs < 512) scs = 512;
+	if (scs > 24 * 512) scs = 24 * 512;
+	buffer = NULL;
+	while (scs >= 512 && !(buffer = Com_Allocate(scs * sizeof(sndBuffer))))
+		scs /= 2;
+	if (buffer)
+		Com_Printf("Vita sound cache: %.2f MB (%d chunks)\n", (double)(scs * sizeof(sndBuffer)) / (1024.0 * 1024.0), scs);
+#else
 	buffer = Com_Allocate(scs * sizeof(sndBuffer));
+#endif
 	if (!buffer)
 	{
-		Com_Error(ERR_FATAL, "Sound buffer failed to allocate %1.1f megs", (double)(scs / (1024.f * 1024.f)));
+		Com_Error(ERR_FATAL, "Sound buffer failed to allocate %1.1f megs", (double)(scs * sizeof(sndBuffer)) / (1024.0 * 1024.0));
 	}
 
 	// allocate the stack based hunk allocator

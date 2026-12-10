@@ -1,16 +1,13 @@
 name: Vita3K menu laboratory
 on:
-  push:
-    branches: [master]
-    paths: ['.github/workflows/vita3k-lab.yml', 'tools/vita3k-smoke.sh']
   workflow_run:
-    workflows: ["Vita B005"]
+    workflows: ["Vita B006"]
     types: [completed]
     branches: [master]
   workflow_dispatch:
     inputs:
       run_id:
-        description: "Successful B005 build run ID"
+        description: "Successful B006 build run ID"
         required: true
         type: string
 permissions:
@@ -18,21 +15,21 @@ permissions:
   actions: read
 jobs:
   menu:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: EnemyTerritoryVita-B005
+          name: EnemyTerritoryVita-B006
           path: lab/input
-          run-id: ${{ github.event.inputs.run_id || github.event.workflow_run.id || '48465821639' }}
+          run-id: ${{ github.event.inputs.run_id || github.event.workflow_run.id }}
           github-token: ${{ github.token }}
       - name: Boot in rolling Linux environment
         shell: bash
         run: |
-          docker run --rm -v "$PWD:/work" -w /work archlinux:latest bash -lc 'pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth xorg-xdpyinfo xdotool imagemagick mesa-utils mesa vulkan-swrast vulkan-tools qt6-base qt6-multimedia qt6-svg ffmpeg sdl3 unzip curl openssl && bash tools/vita3k-smoke.sh lab/input/EnemyTerritoryVita-B005.vpk'
+          docker run --rm -v "$PWD:/work" -w /work archlinux:latest bash -lc 'pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth xorg-xdpyinfo xdotool imagemagick mesa-utils mesa vulkan-swrast vulkan-tools qt6-base qt6-multimedia qt6-svg ffmpeg sdl3 unzip curl openssl && bash tools/vita3k-smoke.sh lab/input/EnemyTerritoryVita-B006.vpk'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
