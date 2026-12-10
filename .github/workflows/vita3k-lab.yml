@@ -1,0 +1,41 @@
+name: Vita3K menu laboratory
+on:
+  workflow_run:
+    workflows: ["Vita B005"]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Successful B005 build run ID"
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  menu:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: EnemyTerritoryVita-B005
+          path: lab/input
+          run-id: ${{ github.event.inputs.run_id || github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Install graphical environment
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth xdotool imagemagick mesa-utils libgl1-mesa-dri mesa-vulkan-drivers libegl1 libgl1 libxcb-cursor0 libxkbcommon-x11-0 libasound2t64 libfuse2t64 unzip curl
+      - name: Boot game and capture evidence
+        shell: bash
+        run: bash tools/vita3k-smoke.sh lab/input/EnemyTerritoryVita-B005.vpk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Vita3K-menu-evidence
+          path: lab/evidence/
+          if-no-files-found: warn

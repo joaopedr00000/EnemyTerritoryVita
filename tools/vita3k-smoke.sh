@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+VPK="$(realpath "$1")"
+ROOT="$(realpath lab)"
+mkdir -p "$ROOT/evidence" "$ROOT/download" "$ROOT/home"
+E="$ROOT/evidence"
+export HOME="$ROOT/home"
+export XDG_DATA_HOME="$HOME/.local/share" XDG_CONFIG_HOME="$HOME/.config" XDG_CACHE_HOME="$HOME/.cache"
+export LIBGL_ALWAYS_SOFTWARE=1 QT_X11_NO_MITSHM=1 SDL_AUDIODRIVER=dummy
+export DISPLAY=:98
+Xvfb "$DISPLAY" -screen 0 1280x800x24 +extension GLX -noreset > "$E/xvfb.log" 2>&1 &
+XVFB_PID=$!
+EMU_PID=""
+cleanup() {
+  if [[ -n "$EMU_PID" ]]; then kill "$EMU_PID" 2>/dev/null || true; fi
+  if [[ -n "${FS:-}" && -d "$FS/ux0/data/ETLegacy" ]]; then
+    find "$FS/ux0/data/ETLegacy" -maxdepth 1 -type f -name '*.log' -exec cp {} "$E/" \;
+  fi
+  find "$HOME" "$ROOT/download" -type f -iname '*vita3k*.log' -exec cp {} "$E/" \; 2>/dev/null || true
+  kill "$XVFB_PID" 2>/dev/null || true
+}
+trap cleanup EXIT
+sleep 2
+glxinfo -B > "$E/glxinfo.txt"
+cd "$ROOT/download"
+curl -fL --retry 3 https://github.com/Vita3K/Vita3K/releases/download/continuous/Vita3K-x86_64.AppImage -o Vita3K.AppImage
+sha256sum Vita3K.AppImage > "$E/emulator.sha256"
+chmod +x Vita3K.AppImage
+./Vita3K.AppImage --appimage-extract > "$E/extract.log"
+EMU="$ROOT/download/squashfs-root/AppRun"
+"$EMU" --version > "$E/version.txt" 2>&1
+curl -fL --retry 3 'https://dmx01.psv.update.playstation.net/update/psv/image/2022_0209/rel_f2c7b12fe85496ec88a0391b514d6e3b/PSVUPDAT.PUP' -o PSVUPDAT.PUP
+timeout 180 "$EMU" --firmware "$ROOT/download/PSVUPDAT.PUP" > "$E/firmware.log" 2>&1
+FS="$(find "$HOME" "$ROOT/download/squashfs-root" -type d -name vs0 -print -quit)"
+test -n "$FS"
+FS="$(dirname "$FS")"
+printf '%s\n' "$FS" > "$E/vita-fs-path.txt"
+mkdir -p "$FS/ux0/app/WETLEGACY" "$FS/ux0/data/ETLegacy/etmain" "$FS/ur0/data/external"
+unzip -qo "$VPK" -d "$FS/ux0/app/WETLEGACY"
+# Runtime compiler: test environment only, not part of build or evidence artifact.
+curl -fL --retry 3 https://raw.githubusercontent.com/AnimMouse/SceShaccCg/main/libshacccg.suprx -o libshacccg.suprx
+echo '188adb8c34c3983d63244c32d981fd7b518a8dcfd200f5886233fface6b5fa40  libshacccg.suprx' | sha256sum -c -
+cp libshacccg.suprx "$FS/ur0/data/libshacccg.suprx"
+cp libshacccg.suprx "$FS/ur0/data/external/libshacccg.suprx"
+curl -fL --retry 3 'https://cdn.splashdamage.com/downloads/games/wet/et260b.x86_full.zip' -o et.zip
+mkdir -p et
+unzip -qo et.zip -d et
+if ! find et -name pak0.pk3 -print -quit | grep -q .; then
+  installer="$(find et -name '*.run' -print -quit)"
+  test -n "$installer"
+  mkdir -p "$ROOT/download/et/extracted"
+  sh "$installer" --noexec --target "$ROOT/download/et/extracted"
+fi
+for pak in pak0.pk3 pak1.pk3 pak2.pk3; do
+  src="$(find et -type f -name "$pak" -print -quit)"
+  test -n "$src"
+  cp "$src" "$FS/ux0/data/ETLegacy/etmain/$pak"
+done
+# Launch installed application, without changing its executable or bypassing checks.
+"$EMU" --frontend sdl -r WETLEGACY -B OpenGL -l 1 > "$E/emulator-console.log" 2>&1 &
+EMU_PID=$!
+BOOT="$FS/ux0/data/ETLegacy/boot-b005.log"
+for sec in $(seq 1 150); do
+  if (( sec % 15 == 0 )); then
+    import -window root "$E/screen-$sec.png" || true
+  fi
+  if ! kill -0 "$EMU_PID" 2>/dev/null; then
+    echo "FAIL: emulator exited before menu verification" | tee "$E/result.txt"
+    exit 1
+  fi
+  if [[ -f "$BOOT" ]] && grep -q 'UI_INIT_OK' "$BOOT" && grep -q 'engine initialized' "$BOOT"; then
+    # Check that process continues to run after UI initialization.
+    sleep 20
+    kill -0 "$EMU_PID"
+    import -window root "$E/menu-candidate.png"
+    echo 'UI initialization and 20-second survival passed; screenshot must be reviewed for actual menu visibility.' | tee "$E/result.txt"
+    exit 0
+  fi
+  sleep 1
+done
+echo "FAIL: UI initialization not completed within test window" | tee "$E/result.txt"
+exit 1
