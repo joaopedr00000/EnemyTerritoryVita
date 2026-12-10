@@ -267,6 +267,13 @@ static cvar_t       *fs_basepath;
 static cvar_t       *fs_basegame;
 static cvar_t       *fs_gamedirvar;
 static searchpath_t *fs_searchpaths;
+#ifdef __PSP2__
+/* Read-only built-in UI assets are outside the server search list. */
+static searchpath_t vita_ui_assets;
+static pack_t *FS_LoadZipFile(const char *zipfile, const char *basename);
+static void FS_FreePak(pack_t *thepak);
+extern qboolean VM_VitaUIActive(void);
+#endif
 #if defined(FEATURE_PAKISOLATION) && !defined(DEDICATED)
 /**
 * @var fs_containerName
@@ -1635,6 +1642,32 @@ long FS_FOpenFileReadDir(const char *fileName, searchpath_t *search, fileHandle_
  *
  * @returns filesize and an open FILE pointer -  0 or -1 for invalid files
  */
+#ifdef __PSP2__
+/* Only UI-owned paths may use the installed package. No game/map/module
+ * reads are redirected; server search paths and checksums are unchanged. */
+static qboolean FS_VitaUIResource(const char *name, qboolean *menuSource)
+{
+    size_t len;
+    *menuSource = qfalse;
+    if (!name || strstr(name, "..") || strchr(name, ':') || strchr(name, '\\'))
+        return qfalse;
+    len = strlen(name);
+    if (!Q_stricmpn(name, "ui/", 3)) {
+        *menuSource = FS_IsExt(name, ".menu", len) ||
+                      FS_IsExt(name, ".txt", len) ||
+                      FS_IsExt(name, ".h", len) ||
+                      FS_IsExt(name, ".inc", len);
+        return qtrue;
+    }
+    if (!Q_stricmp(name, "gameinfo.txt")) {
+        *menuSource = qtrue;
+        return qtrue;
+    }
+    return !Q_stricmpn(name, "gfx/2d/crosshair", 16) ||
+           !Q_stricmp(name, "gfx/loading/camp_map.tga");
+}
+#endif
+
 long FS_FOpenFileRead(const char *fileName, fileHandle_t *file, qboolean uniqueFILE)
 {
 	searchpath_t *search;
@@ -1644,6 +1677,29 @@ long FS_FOpenFileRead(const char *fileName, fileHandle_t *file, qboolean uniqueF
 	{
 		Com_Error(ERR_FATAL, "FS_FOpenFileRead: Filesystem call made without initialization");
 	}
+
+#ifdef __PSP2__
+    if (VM_VitaUIActive() && !(fs_filter_flag & FS_EXCLUDE_PK3)) {
+        qboolean menuSource;
+        if (FS_VitaUIResource(fileName, &menuSource)) {
+            if (!vita_ui_assets.pack) {
+                vita_ui_assets.pack = FS_LoadZipFile("app0:/legacyvita/pak3_vita.pk3", "pak3_vita");
+                if (vita_ui_assets.pack)
+                    Com_Printf("Vita: mounted private built-in UI resources\n");
+            }
+            if (vita_ui_assets.pack) {
+                len = FS_FOpenFileReadDir(fileName, &vita_ui_assets, file, qtrue, qtrue);
+                if ((file == NULL && len > 0) || (file && len >= 0 && *file))
+                    return len;
+            }
+            /* Never parse foreign menu sources with our native UI. */
+            if (menuSource) {
+                if (file) *file = 0;
+                return file ? -1 : 0;
+            }
+        }
+    }
+#endif
 
 	for (search = fs_searchpaths; search; search = search->next)
 	{
@@ -2567,10 +2623,12 @@ static pack_t *FS_LoadZipFile(const char *zipfile, const char *basename)
 	char            *namePtr;
 
 	uf  = unzOpen(zipfile);
+	if (!uf) return NULL;
 	err = unzGetGlobalInfo(uf, &gi);
 
 	if (err != UNZ_OK)
 	{
+		unzClose(uf);
 		return NULL;
 	}
 
@@ -4031,6 +4089,13 @@ void FS_Shutdown(qboolean closemfp)
 			FS_FCloseFile(i);
 		}
 	}
+
+#ifdef __PSP2__
+    if (vita_ui_assets.pack) {
+        FS_FreePak(vita_ui_assets.pack);
+        vita_ui_assets.pack = NULL;
+    }
+#endif
 
 	// free everything
 	for (p = fs_searchpaths ; p ; p = next)

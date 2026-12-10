@@ -354,6 +354,11 @@ void QDECL Com_Error(int code, const char *fmt, ...)
 	static int errorCount;
 	int        currentTime;
 
+#ifdef __PSP2__
+    /* Error recovery can longjmp past VM_CallFunc's scope restoration. */
+    extern void VM_VitaUIReset(void);
+    VM_VitaUIReset();
+#endif
 	// when we are running automated scripts, make sure we
 	// know if anything failed
 	if (com_buildScript && com_buildScript->integer)

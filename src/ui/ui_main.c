@@ -1198,6 +1198,10 @@ qboolean UI_ParseMenu(const char *menuFile)
 	pc_token_t token;
 
 	Com_DPrintf("Parsing menu file: %s\n", menuFile);
+#ifdef __PSP2__
+    { uiClientState_t state; trap_GetClientState(&state);
+      if (state.connState == CA_LOADING) { extern void VitaBootLog(const char *); VitaBootLog(menuFile); } }
+#endif
 
 	handle = trap_PC_LoadSource(menuFile);
 	if (!handle)

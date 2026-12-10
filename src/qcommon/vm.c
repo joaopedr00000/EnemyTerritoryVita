@@ -42,6 +42,11 @@
 vm_t *currentVM = NULL;
 vm_t *lastVM    = NULL;
 int  vm_debugLevel;
+#ifdef __PSP2__
+static qboolean vita_ui_active;
+qboolean VM_VitaUIActive(void) { return vita_ui_active; }
+void VM_VitaUIReset(void) { vita_ui_active = qfalse; }
+#endif
 
 #define MAX_VM      3
 vm_t vmTable[MAX_VM];
@@ -718,6 +723,9 @@ intptr_t QDECL VM_CallFunc(vm_t *vm, int callNum, ...)
 {
 	vm_t     *oldVM;
 	intptr_t r;
+#ifdef __PSP2__
+    qboolean oldUI = vita_ui_active;
+#endif
 
 	if (!vm)
 	{
@@ -727,6 +735,9 @@ intptr_t QDECL VM_CallFunc(vm_t *vm, int callNum, ...)
 	oldVM     = currentVM;
 	currentVM = vm;
 	lastVM    = vm;
+#ifdef __PSP2__
+    vita_ui_active = !Q_stricmp(vm->name, "ui");
+#endif
 
 	if (vm_debugLevel)
 	{
@@ -778,6 +789,9 @@ intptr_t QDECL VM_CallFunc(vm_t *vm, int callNum, ...)
 	{
 		currentVM = oldVM;
 	}
+#ifdef __PSP2__
+    vita_ui_active = oldUI;
+#endif
 	return r;
 }
 
