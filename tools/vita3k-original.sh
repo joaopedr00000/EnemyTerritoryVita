@@ -103,7 +103,7 @@ fi
 BOOT="$DATA/boot.log"
 for sec in $(seq 1 420); do
   if (( sec % 30 == 0 )); then import -window root "$E/screen-$sec.png" || true; fi
-  if ! kill -0 "$EMU_PID" 2>/dev/null; then echo 'FAIL: emulator exited' | tee "$E/result.txt"; exit 1; fi
+  if ! kill -0 "$EMU_PID" 2>/dev/null; then import -window root "$E/failure-screen.png" || true; echo 'FAIL: emulator exited' | tee "$E/result.txt"; exit 1; fi
   if [[ -f "$BOOT" ]] && grep -q 'ORIGINAL: local battery requested' "$BOOT" && grep -q 'ORIGINAL: CG_INIT returned' "$BOOT" &&
      [[ "$(grep -c 'ORIGINAL: active player and advancing snapshots for 10 seconds' "$BOOT" || true)" -ge 2 ]]; then
     import -window root "$E/gameplay-first.png"

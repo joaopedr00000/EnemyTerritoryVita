@@ -136,3 +136,47 @@ change("splines/splines.cpp", "qglRasterPos3fv( v );\n\tqglCallLists( strlen( la
 
 # GCC C99 inline semantics: this helper has no external callers.
 change("renderer/tr_animation_mdm.c", "__inline void Matrix4MultiplyInto3x3AndTranslation(", "static __inline void Matrix4MultiplyInto3x3AndTranslation(")
+
+# Static native modules each contain a private copy of the original q_shared
+# byte-order function pointers. Make their ARM little-endian operations direct,
+# so no module can call an uninitialized endian dispatch pointer.
+for typ,kind,func in (("short","Short","Short"),("int","Long","Long"),("qint64","Long64","Long64"),("float","Float","Float")):
+    for endian,suffix in (("Little","NoSwap"),("Big","Swap")):
+        name=endian+kind
+        impl=func+suffix
+        p=src/"game/q_shared.c"
+        import re
+        data=p.read_bytes()
+        pattern=rb"("+typ.encode()+rb"\s+"+name.encode()+rb"\( "+typ.encode()+rb" l \) \{)return _"+name.encode()+rb"\( l \);\}"
+        match=re.search(pattern,data)
+        if not match: raise RuntimeError("Endian helper not found: "+name)
+        original=match.group(0)
+        # Forward declarations precede the original wrappers.
+        replacement=(typ+" "+impl+"("+typ+" l);\n"+typ+" "+name+"("+typ+" l) {\n#ifdef __PSP2__\n    return "+impl+"(l);\n#else\n    return _"+name+"(l);\n#endif\n}").encode()
+        p.write_bytes(data.replace(original,replacement,1))
+# Old sound scratch space assumed a resampling ratio <= 2. At 48 kHz this
+# is not true for 22.05 kHz and lower-rate source assets.
+change("client/snd_mem.c", "samples = Hunk_AllocateTempMemory( info.samples * sizeof( short ) * 2 );", """if (size <= 0 || info.rate <= 0 || (info.width != 1 && info.width != 2) ||
+        info.samples <= 0 || info.dataofs < 0 || info.dataofs > size ||
+        info.samples > (size-info.dataofs)/info.width) {
+        FS_FreeFile(data);
+        return qfalse;
+    }
+    double needed = ceil((double)info.samples * dma.speed / info.rate) + 16.0;
+    if (needed <= 0 || needed > 16*1024*1024) { FS_FreeFile(data); return qfalse; }
+    samples = Hunk_AllocateTempMemory((int)needed * sizeof(short));""")
+# Add exact UI syscall boundaries and sound loader stages to the persistent log.
+change("client/cl_ui.c", "v = VM_Call( uivm, UI_GETAPIVERSION );", """Com_Printf("VITA: UI VM created\\n");
+    v = VM_Call( uivm, UI_GETAPIVERSION );
+    Com_Printf("VITA: UI API %d\\n", v);""")
+change("client/cl_ui.c", "VM_Call( uivm, UI_INIT, ( cls.state >= CA_AUTHORIZING && cls.state < CA_ACTIVE ) );", """Com_Printf("VITA: UI_INIT begin\\n");
+    VM_Call( uivm, UI_INIT, ( cls.state >= CA_AUTHORIZING && cls.state < CA_ACTIVE ) );
+    Com_Printf("VITA: UI_INIT done\\n");""")
+change("client/snd_mem.c", "size = FS_ReadFile( sfx->soundName, (void **)&data );", """Com_Printf("VITA: sound read %s\\n",sfx->soundName);
+    size = FS_ReadFile( sfx->soundName, (void **)&data );
+    Com_Printf("VITA: sound read done %d\\n",size);""")
+change("client/snd_mem.c", "info = GetWavinfo( sfx->soundName, data, size );", """info = GetWavinfo( sfx->soundName, data, size );
+    Com_Printf("VITA: wav %d Hz %d samples %d width\\n",info.rate,info.samples,info.width);""")
+change("client/snd_mem.c", "Hunk_FreeTempMemory( samples );\n\tFS_FreeFile( data );", """Hunk_FreeTempMemory( samples );
+    FS_FreeFile( data );
+    Com_Printf("VITA: sound ready %s\\n",sfx->soundName);""")
