@@ -776,6 +776,7 @@ void C_PanelButtonsSetup(panel_button_t **buttons, float xoffset);      // calle
 
 #define RegisterFont(fontName, pointSize, font) Q_UTF8_RegisterFont(fontName, pointSize, font, IS_FUNC_SUPPORTED(UNICODE_SUPPORT_VERSION), &trap_R_RegisterFont)
 #ifdef __PSP2__
+#include "../qcommon/q_unicode.h"
 /* A built-in UI can survive a renderer restart with an unregistered font.
  * Keep layout/paint safe until font assets are registered again. */
 static inline float VitaGlyphScale(fontHelper_t *font)
