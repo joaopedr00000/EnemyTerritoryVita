@@ -180,3 +180,43 @@ change("client/snd_mem.c", "info = GetWavinfo( sfx->soundName, data, size );", "
 change("client/snd_mem.c", "Hunk_FreeTempMemory( samples );\n\tFS_FreeFile( data );", """Hunk_FreeTempMemory( samples );
     FS_FreeFile( data );
     Com_Printf("VITA: sound ready %s\\n",sfx->soundName);""")
+
+# Trace the exact missing-sound return path and UI VM call boundaries.
+# Missing optional menu assets must not abort the game.
+change("client/snd_mem.c", "if ( !data ) {\n\t\treturn qfalse;\n\t}", """if (size <= 0 || !data) {
+        Com_Printf("VITA: sound missing, returning\\n");
+        return qfalse;
+    }""")
+change("client/snd_dma.c", "S_memoryLoad( sfx );\n//\t}", """S_memoryLoad( sfx );
+    Com_Printf("VITA: register loaded %s default=%d\\n",sfx->soundName,sfx->defaultSound);
+//\t}""")
+change("client/snd_dma.c", "Sys_LeaveCriticalSection( crit );\n\n\tif ( sfx->defaultSound )", """Sys_LeaveCriticalSection( crit );
+    Com_Printf("VITA: register unlocked\\n");
+
+    if ( sfx->defaultSound )""")
+change("client/cl_ui.c", "return S_RegisterSound( VMA( 1 ), args[2] );", """{
+        int result = S_RegisterSound( VMA(1), args[2] );
+        Com_Printf("VITA: UI sound syscall result %d\\n",result);
+        return result;
+    }""")
+change("qcommon/vm.c", "return currentVM->systemCall( args );", """#ifdef __PSP2__
+    static int wetTrace = 0;
+    char line[96];
+    extern void WetBootLog(const char *);
+    vm_t *owner = currentVM;
+    if (!owner || !owner->systemCall) {
+        Com_Error(ERR_FATAL,"Invalid native VM syscall %d",arg);
+        return 0;
+    }
+    /* Limit synchronous trace I/O to startup; preserve normal execution. */
+    if (wetTrace < 18000 && !Q_stricmp(owner->name,"ui")) {
+        Com_sprintf(line,sizeof(line),"UI syscall %d enter",arg);
+        WetBootLog(line);
+        ++wetTrace;
+        int result=owner->systemCall(args);
+        Com_sprintf(line,sizeof(line),"UI syscall %d leave",arg);
+        WetBootLog(line);
+        return result;
+    }
+#endif
+    return currentVM->systemCall( args );""")
