@@ -12,7 +12,7 @@ export LIBGL_DRIVERS_PATH=/usr/lib/x86_64-linux-gnu/dri __GLX_VENDOR_LIBRARY_NAM
 LVP="$(find /usr/share/vulkan/icd.d -name "lvp_icd*.json" -print -quit)"
 if [[ -n "$LVP" ]]; then export VK_ICD_FILENAMES="$LVP"; fi
 export DISPLAY=:98
-Xvfb "$DISPLAY" -screen 0 1280x800x24 +extension GLX -noreset > "$E/xvfb.log" 2>&1 &
+Xvfb "$DISPLAY" -screen 0 1280x800x24 +extension GLX -ac -nolisten tcp -noreset > "$E/xvfb.log" 2>&1 &
 XVFB_PID=$!
 EMU_PID=""
 cleanup() {
@@ -27,7 +27,12 @@ cleanup() {
   done
 }
 trap cleanup EXIT
-sleep 2
+for i in $(seq 1 30); do
+  if xdpyinfo >/dev/null 2>&1; then break; fi
+  kill -0 "$XVFB_PID" || { cat "$E/xvfb.log"; exit 1; }
+  sleep 1
+done
+xdpyinfo > "$E/xdpyinfo.txt"
 glxinfo -B | tee "$E/glxinfo.txt"
 vulkaninfo --summary > "$E/vulkaninfo.txt" 2>&1 || true
 cd "$ROOT/download"
