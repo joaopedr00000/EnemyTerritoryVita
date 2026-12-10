@@ -1,4 +1,4 @@
-name: Vita B004
+name: Vita B005
 on:
   workflow_dispatch:
   push:
@@ -37,20 +37,13 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          mkdir -p out/logs out/ETLegacy/etmain
-          failed=0
-          make -k -j4 vitaET.velf 2>&1 | tee out/logs/engine.log || failed=1
+          mkdir -p out/logs out/builtin
           for pair in cgame:cgame ui:ui game:qagame; do
-            dir=${pair%:*}
-            mod=${pair#*:}
-            rm -f src/psp2/psp2_dll_hacks.o
-            if make -C "src/$dir" -k -j4 2>&1 | tee "out/logs/$mod.log"; then
-              cp "src/$dir/$mod.suprx" "out/ETLegacy/etmain/$mod.mp.arm.suprx"
-            else
-              failed=1
-            fi
+            dir=${pair%:*}; mod=${pair#*:}
+            make -C "src/$dir" BUILTIN=1 -k -j4 builtin 2>&1 | tee "out/logs/$mod.log"
+            cp "src/$dir/$mod.builtin.o" "out/builtin/$mod.o"
           done
-          test "$failed" -eq 0
+          make -k -j4 BUILTIN_VM_OBJS="out/builtin/ui.o out/builtin/cgame.o out/builtin/qagame.o" vitaET.velf 2>&1 | tee out/logs/engine.log
       - name: Package experimental VPK
         shell: bash
         run: |
@@ -61,45 +54,42 @@ jobs:
           (cd etmain && zip -q -r ../out/legacyvita/pak3_vita.pk3 .)
           unzip -tq out/legacyvita/pak3_vita.pk3
           vita-pack-vpk -s out/param.sfo -b out/eboot.bin \
-            -a out/ETLegacy/etmain/ui.mp.arm.suprx=modules/ui.mp.arm.suprx \
-            -a out/ETLegacy/etmain/cgame.mp.arm.suprx=modules/cgame.mp.arm.suprx \
-            -a out/ETLegacy/etmain/qagame.mp.arm.suprx=modules/qagame.mp.arm.suprx \
             -a out/legacyvita/pak3_vita.pk3=legacyvita/pak3_vita.pk3 \
-            out/EnemyTerritoryVita-B004.vpk
-          for entry in modules/ui.mp.arm.suprx modules/cgame.mp.arm.suprx modules/qagame.mp.arm.suprx legacyvita/pak3_vita.pk3; do
-            unzip -p out/EnemyTerritoryVita-B004.vpk "$entry" > out/verify.bin
+            out/EnemyTerritoryVita-B005.vpk
+          for entry in eboot.bin legacyvita/pak3_vita.pk3; do
+            unzip -p out/EnemyTerritoryVita-B005.vpk "$entry" > out/verify.bin
             test -s out/verify.bin
           done
           rm out/verify.bin
-          test -s out/EnemyTerritoryVita-B004.vpk
-          unzip -t out/EnemyTerritoryVita-B004.vpk
-          printf '%s\n' 'Install the VPK over B003. Native modules and matching source-tree mod assets are bundled. Keep existing saves. Add original pak0.pk3, pak1.pk3, pak2.pk3 into ux0:data/ETLegacy/etmain/. Runtime shader compiler libshacccg.suprx is required. Experimental; not validated on hardware.' > out/INSTALL.txt
+          test -s out/EnemyTerritoryVita-B005.vpk
+          unzip -t out/EnemyTerritoryVita-B005.vpk
+          printf '%s\n' 'Install the VPK over B004. The three native VMs are linked into eboot.bin; matching source-tree assets are bundled. Keep existing saves. Add original pak0.pk3, pak1.pk3, pak2.pk3 into ux0:data/ETLegacy/etmain/. Runtime shader compiler libshacccg.suprx is required. Experimental; not validated on hardware.' > out/INSTALL.txt
           git rev-parse HEAD > out/commit.txt
           mkdir -p out/symbols
           cp vitaET.elf.unstripped.elf out/symbols/
           arm-vita-eabi-nm -n vitaET.elf.unstripped.elf > out/symbols/vitaET.nm.txt
           for pair in cgame:cgame ui:ui game:qagame; do
             dir=${pair%:*}; mod=${pair#*:}
-            cp "src/$dir/$mod.elf.unstripped.elf" out/symbols/
+            cp "src/$dir/$mod.builtin.o" "src/$dir/$mod.builtin.map" out/symbols/
           done
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: EnemyTerritoryVita-B004
+          name: EnemyTerritoryVita-B005
           path: |
-            out/EnemyTerritoryVita-B004.vpk
+            out/EnemyTerritoryVita-B005.vpk
             out/INSTALL.txt
             out/commit.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: B004-debug-symbols
+          name: B005-debug-symbols
           path: out/symbols/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: B004-build-logs
+          name: B005-build-logs
           path: out/logs/
           if-no-files-found: warn

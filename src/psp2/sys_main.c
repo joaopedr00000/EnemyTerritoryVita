@@ -238,7 +238,7 @@ void VitaLogWrite(const char *path, const char *msg)
 void VitaBootLog(const char *stage);
 void Sys_Print( const char *msg )
 {
-	VitaLogWrite("ux0:/data/ETLegacy/engine-b004.log", msg);
+	VitaLogWrite("ux0:/data/ETLegacy/engine-b005.log", msg);
 	CON_Print( msg );
 }
 
@@ -284,8 +284,21 @@ int Sys_FileTime( char *path )
 Sys_UnloadDll
 =================
 */
+#ifdef VITA_BUILTIN_VM
+static int vita_vm_handles[3];
+extern void vita_ui_dllEntry(intptr_t (*)(intptr_t, ...));
+extern intptr_t vita_ui_vmMain(intptr_t, ...);
+extern void vita_cgame_dllEntry(intptr_t (*)(intptr_t, ...));
+extern intptr_t vita_cgame_vmMain(intptr_t, ...);
+extern void vita_qagame_dllEntry(intptr_t (*)(intptr_t, ...));
+extern intptr_t vita_qagame_vmMain(intptr_t, ...);
+#endif
+
 void Sys_UnloadDll( void *dllHandle )
 {
+#ifdef VITA_BUILTIN_VM
+	for (int i = 0; i < 3; i++) if (dllHandle == &vita_vm_handles[i]) return;
+#endif
 	if( !dllHandle )
 	{
 		Com_Printf("Sys_UnloadDll(NULL)\n");
@@ -386,6 +399,20 @@ void *Sys_LoadGameDll(const char *name, qboolean extract,
 {
 	void *libHandle;
 	void (*dllEntry)(intptr_t (*syscallptr)(intptr_t, ...));
+#ifdef VITA_BUILTIN_VM
+    if (!strcmp(name, "ui")) {
+        VitaBootLog("builtin UI dllEntry");
+        *entryPoint = vita_ui_vmMain; vita_ui_dllEntry(systemcalls); return &vita_vm_handles[0];
+    }
+    if (!strcmp(name, "cgame")) {
+        VitaBootLog("builtin CGAME dllEntry");
+        *entryPoint = vita_cgame_vmMain; vita_cgame_dllEntry(systemcalls); return &vita_vm_handles[1];
+    }
+    if (!strcmp(name, "qagame")) {
+        VitaBootLog("builtin QAGAME dllEntry");
+        *entryPoint = vita_qagame_vmMain; vita_qagame_dllEntry(systemcalls); return &vita_vm_handles[2];
+    }
+#endif
 
 	char full_lib[128];
 	sprintf(full_lib, "%s.mp.arm.suprx", name);
@@ -540,8 +567,8 @@ main
 void VitaBootLog(const char *stage)
 {
     char msg[1200];
-    snprintf(msg, sizeof(msg), "B004: %s\n", stage);
-    VitaLogWrite("ux0:/data/ETLegacy/boot-b004.log", msg);
+    snprintf(msg, sizeof(msg), "B005: %s\n", stage);
+    VitaLogWrite("ux0:/data/ETLegacy/boot-b005.log", msg);
 }
 
 int wolfet_main(SceSize argc, void *argv)
@@ -581,14 +608,14 @@ extern void IN_Init();
 
 int main(int argc, char **argv) {
 	sceIoMkdir("ux0:data/ETLegacy", 0777);
-	sceIoRemove("ux0:/data/ETLegacy/boot-b004-prev.log");
-    sceIoRename("ux0:/data/ETLegacy/boot-b004.log", "ux0:/data/ETLegacy/boot-b004-prev.log");
-    sceIoRemove("ux0:/data/ETLegacy/engine-b004-prev.log");
-    sceIoRename("ux0:/data/ETLegacy/engine-b004.log", "ux0:/data/ETLegacy/engine-b004-prev.log");
-    VitaLogWrite("ux0:/data/ETLegacy/engine-b004.log", "B004: new session\n");
+	sceIoRemove("ux0:/data/ETLegacy/boot-b005-prev.log");
+    sceIoRename("ux0:/data/ETLegacy/boot-b005.log", "ux0:/data/ETLegacy/boot-b005-prev.log");
+    sceIoRemove("ux0:/data/ETLegacy/engine-b005-prev.log");
+    sceIoRename("ux0:/data/ETLegacy/engine-b005.log", "ux0:/data/ETLegacy/engine-b005-prev.log");
+    VitaLogWrite("ux0:/data/ETLegacy/engine-b005.log", "B005: new session\n");
 	VitaBootLog("application started");
     {
-        const char *files[] = {"app0:/modules/ui.mp.arm.suprx", "app0:/modules/cgame.mp.arm.suprx", "app0:/modules/qagame.mp.arm.suprx", "app0:/legacyvita/pak3_vita.pk3"};
+        const char *files[] = {"app0:/legacyvita/pak3_vita.pk3"};
         for (unsigned int n = 0; n < sizeof(files)/sizeof(files[0]); n++) {
             SceIoStat st;
             char msg[256];

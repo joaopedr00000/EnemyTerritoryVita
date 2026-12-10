@@ -24,6 +24,9 @@ CFLAGS  = -std=gnu11 $(INCLUDE) -D__PSP2__ -D__FLOAT_WORD_ORDER=1 -D__GNU__ -DRE
         -DPRODUCT_VERSION=\"1.36_GIT_ba68b99c-2018-01-23\" -DHAVE_VM_COMPILED=true \
         -mfpu=neon -mcpu=cortex-a9 -fsigned-char -nostartfiles \
         -Wl,-q -Os -ftree-vectorize -g -ffast-math -fno-short-enums -include "../psp2/psp2_dll_defs.h"
+ifeq ($(BUILTIN),1)
+CFLAGS += -DVITA_BUILTIN_VM
+endif
 CXXFLAGS  = $(filter-out -std=gnu11,$(CFLAGS)) -fno-exceptions -std=gnu++11 -fpermissive
 ASFLAGS = $(CFLAGS)
 
@@ -42,3 +45,10 @@ $(TARGET).elf: $(OBJS)
 
 clean:
 	@rm -rf $(TARGET).velf $(TARGET).elf $(OBJS) $(TARGET).elf.unstripped.elf $(TARGET).suprx
+
+# Built-in native VM: partial link and namespace every defined global symbol.
+.PHONY: builtin
+builtin: $(filter-out ../psp2/psp2_dll_hacks.o,$(OBJS))
+	$(PREFIX)-ld -r $^ -o $(TARGET).builtin.raw.o
+	$(PREFIX)-nm -g --defined-only $(TARGET).builtin.raw.o | awk 'NF == 3 {print $$3, "vita_ui_" $$3}' > $(TARGET).builtin.map
+	$(PREFIX)-objcopy --redefine-syms=$(TARGET).builtin.map $(TARGET).builtin.raw.o $(TARGET).builtin.o

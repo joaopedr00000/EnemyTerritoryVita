@@ -17,7 +17,9 @@ extern "C"
 #include <sys/stat.h>
 #include <vitasdk.h>
 
+#ifndef VITA_BUILTIN_VM
 #include "psp2_dll_imports.h"
+#endif
 
 #define DEFAULT_BASEDIR "ux0:/data/ETLegacy"
 
@@ -31,6 +33,7 @@ extern "C"
 #define _sprintf sprintf
 
 // HACK: don't use actual libc functions for mem and io
+#ifndef VITA_BUILTIN_VM
 #undef malloc
 #undef calloc
 #undef realloc
@@ -61,6 +64,7 @@ extern "C"
 #define sprintf SYS_SPRINTF
 #define snprintf SYS_SNPRINTF
 #define vsnprintf SYS_VSNPRINTF
+#endif
 #define _vsnprintf vsnprintf
 
 typedef struct dllexport_s

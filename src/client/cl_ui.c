@@ -1416,6 +1416,7 @@ void CL_InitUI(void)
 	VitaBootLog("before UI_INIT");
 	VM_Call(uivm, UI_INIT, (cls.state >= CA_AUTHORIZING && cls.state < CA_ACTIVE), qtrue, ETLEGACY_VERSION_INT);
 	VitaBootLog("after UI_INIT");
+	VitaBootLog("UI_INIT_OK");
 }
 
 qboolean UI_checkKeyExec(int key)

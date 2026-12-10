@@ -15,6 +15,7 @@ LIBS = -lvitaGL -lvitashark -lvorbisfile -lvorbis -logg  -lspeexdsp -lmpg123 -lc
 CFILES   := $(filter-out src/psp2/psp2_dll_hacks.c,$(foreach dir,$(SOURCES), $(wildcard $(dir)/*.c)))
 CPPFILES   := $(foreach dir,$(CPPSOURCES), $(wildcard $(dir)/*.cpp))
 BINFILES := $(foreach dir,$(DATA), $(wildcard $(dir)/*.bin))
+BUILTIN_VM_OBJS ?=
 OBJS     := $(addsuffix .o,$(BINFILES)) $(CFILES:.c=.o) $(CPPFILES:.cpp=.o)
 
 export INCLUDE	:= $(foreach dir,$(INCLUDES),-I$(dir))
@@ -27,6 +28,9 @@ CFLAGS  = -std=gnu11 $(INCLUDE) -D__PSP2__ -D__FLOAT_WORD_ORDER=1 -D__GNU__ -DFE
         -DPRODUCT_VERSION=\"1.36_GIT_ba68b99c-2018-01-23\" -DHAVE_VM_COMPILED=true \
         -mfpu=neon -mcpu=cortex-a9 -fsigned-char -DFEATURE_RENDERER_GLES \
         -Wl,-q -O2 -ftree-vectorize -g -ffast-math -fno-short-enums -DRELEASE
+ifneq ($(strip $(BUILTIN_VM_OBJS)),)
+CFLAGS += -DVITA_BUILTIN_VM
+endif
 CXXFLAGS  = $(filter-out -std=gnu11,$(CFLAGS)) -fno-exceptions -std=gnu++11 -fpermissive
 ASFLAGS = $(CFLAGS)
 
@@ -55,7 +59,7 @@ eboot.bin: $(TARGET).velf
 	$(PREFIX)-strip -g $<
 	vita-elf-create $< $@
 
-$(TARGET).elf: $(OBJS)
+$(TARGET).elf: $(OBJS) $(BUILTIN_VM_OBJS)
 	$(CXX) $(CXXFLAGS) $^ -Wl,--start-group $(LIBS) -lstdc++ -lsupc++ -Wl,--end-group -o $@
 
 clean:

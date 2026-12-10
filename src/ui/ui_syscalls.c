@@ -43,6 +43,11 @@ Q_EXPORT void dllEntry(intptr_t(QDECL * syscallptr)(intptr_t arg, ...))
 {
 	syscall = syscallptr;
 }
+#ifdef __PSP2__
+/* ARM AAPCS does not guarantee that &arg addresses the rest of the arguments. */
+#define syscall(...) syscall(__VA_ARGS__, 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0)
+#endif
+
 
 /**
  * @brief PASSFLOAT
