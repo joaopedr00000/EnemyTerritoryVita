@@ -5,12 +5,13 @@ from concurrent.futures import ThreadPoolExecutor
 import os, re, subprocess, sys
 root=Path(__file__).resolve().parents[1]
 up=root/"upstream"
-src=up/"src"
+src=root/"out"/"source"
 out=root/"out"
 rev="40342a9e3690cb5b627a433d4d5cbf30e3c57698"
 assert subprocess.check_output(["git","-C",str(up),"rev-parse","HEAD"],text=True).strip()==rev
 assert not subprocess.check_output(["git","-C",str(up),"status","--porcelain"],text=True).strip()
 (out/"logs").mkdir(parents=True,exist_ok=True)
+subprocess.run([sys.executable,str(root/"tools/apply-original-vita.py")],check=True)
 def project_sources(project):
     p=src/project
     content=p.read_text(encoding="cp1252")
@@ -27,7 +28,7 @@ groups={
  "qagame":(project_sources("game/game.vcproj"),["-DGAMEDLL"]),
  "ui":(project_sources("ui/ui.vcproj"),[]),
  "engine-core":(sorted((src/"client").glob("*.c"))+sorted((src/"server").glob("*.c"))+
-                [p for p in sorted((src/"qcommon").glob("*.c")) if p.name not in {"vm_x86.c","dl_main_curl.c"}]+
+                [p for p in sorted((src/"qcommon").glob("*.c")) if p.name not in {"vm_x86.c","dl_main.c","dl_main_stubs.c"}]+
                 [src/"game/q_math.c",src/"game/q_shared.c"],["-DDLL_ONLY"]),
  "platform":([root/"vita/vita_paths.c"],[])
 }

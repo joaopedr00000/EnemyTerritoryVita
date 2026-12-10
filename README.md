@@ -8,7 +8,7 @@ Use your original game installation, with pak0.pk3, pak1.pk3, pak2.pk3 in:
 ux0:data/wfenemyterritory/etmain/
 ```
 No Legacy PK3, home directory or mod is required. Do not delete your previous installation. No proprietary game assets are bundled.
-## Build stage O001
+## Build stage O002
 Run `bash tools/fetch-original.sh` then `python3 tools/compile-original.py` with VitaSDK installed. The script checks the original source revision and compiles ARM objects for the original game, client game, UI and engine core. This is an initial compile/ABI inventory, NOT a linked game or a playable VPK. Logs and size reports are generated in out/. All groups must compile for the workflow to pass.
-The new Vita filesystem implementation provides native directory creation and the separate default base/home/install paths. It is compiled in the platform group.
+The original sources are patched in a disposable build directory, leaving the upstream checkout pristine. The new Vita filesystem implementation provides native directory creation and the separate default base/home/install paths. It is compiled in the platform group.
 Remaining before VPK: ARM-safe VM call ABI, native SUPRX loader, platform input/network/audio/timing, original OpenGL renderer adaptation to vitaGL, full engine link, packaging and Vita3K gameplay test. Never ship a VPK from this compile-only job.

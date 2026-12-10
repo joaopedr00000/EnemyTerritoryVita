@@ -1,4 +1,4 @@
-name: Original ET O001 ARM compile
+name: Original ET O002 ARM compile
 on:
   push:
     branches: [original-et]
@@ -27,6 +27,7 @@ jobs:
           export PATH="$VITASDK/bin:$PATH"
           echo "$VITASDK/bin" >> "$GITHUB_PATH"
           vdpm zlib
+          vdpm curl
           arm-vita-eabi-gcc --version
       - name: Compile original ARM source groups
         run: python3 tools/compile-original.py
