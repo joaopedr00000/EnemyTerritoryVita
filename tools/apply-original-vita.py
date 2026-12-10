@@ -406,3 +406,45 @@ change("qcommon/vm.c", "vm->dllHandle = Sys_LoadDll( module, vm->fqpath, &vm->en
         vm->dllHandle = Sys_LoadDll( module, vm->fqpath, &vm->entryPoint, VM_DllSyscall );""")
 # Advance even when the command contains zero draw surfaces.
 change("renderer/tr_shader.c", "\t\t\t\t\tcurCmd = (const void *)( ds_cmd + 1 );\n\t\t\t\t\tbreak;\n\t\t\t\t}\n\t\t\t}", "\t\t\t\t}\n                curCmd = (const void *)( ds_cmd + 1 );\n                break;\n\t\t\t}")
+
+# O018 physical Vita core dump: LoadScriptMemory+0x5e executes
+# vst1.64 {d16,d17},[r3:64] with r3=0x88cc2d04 (not 8-byte aligned).
+# The original zone allocator and botlib's 4-byte ID prefix violate ARM
+# alignment requirements. Preserve the original allocator semantics.
+change("qcommon/common.c", "} memblock_t;", """#ifdef __PSP2__
+} __attribute__((aligned(8))) memblock_t;
+#else
+} memblock_t;
+#endif""")
+change("qcommon/common.c", "size = ( size + 3 ) & ~3;     // align to 32 bit boundary", """#ifdef __PSP2__
+    size = (size + 7) & ~7;
+#else
+    size = ( size + 3 ) & ~3;
+#endif""")
+change("qcommon/common.c", "size = ( ( size + 3 ) & ~3 ) + sizeof( hunkHeader_t );", """#ifdef __PSP2__
+    size = ((size + 7) & ~7) + sizeof(hunkHeader_t);
+#else
+    size = ( ( size + 3 ) & ~3 ) + sizeof( hunkHeader_t );
+#endif""")
+# Botlib's release-mode allocation header must retain alignment on both
+# zone and hunk paths, and FreeMemory must subtract the identical header.
+p=src/"botlib/l_memory.c"
+s=p.read_bytes()
+old=b"sizeof( unsigned long int )"
+if s.count(old)!=5: raise RuntimeError("Unexpected botlib memory header count")
+s=s.replace(old,b"WET_BOT_HEADER")
+anchor=b"#define HUNK_ID     0x87654321l"
+if s.count(anchor)!=1: raise RuntimeError("Unexpected botlib header anchor")
+s=s.replace(anchor,anchor+b"\n#ifdef __PSP2__\n#define WET_BOT_HEADER 8u\n#else\n#define WET_BOT_HEADER sizeof(unsigned long int)\n#endif")
+p.write_bytes(s)
+# The original renderer reports a separate 16-byte alignment warning.
+for decl in ("vec4hack_t tess_xyz[SHADER_MAX_VERTEXES]", "vec4hack_t tess_normal[SHADER_MAX_VERTEXES]", "vec2hack_t tess_texCoords0[SHADER_MAX_VERTEXES]", "vec2hack_t tess_texCoords1[SHADER_MAX_VERTEXES]", "glIndex_t tess_indexes[SHADER_MAX_INDEXES]", "color4ubhack_t tess_vertexColors[SHADER_MAX_VERTEXES]"):
+    change("renderer/tr_init.c",decl+";",decl+" __attribute__((aligned(16)));")
+# Check real returned addresses before a future misaligned NEON access.
+change("botlib/l_script.c", "script = (script_t *) buffer;\n\tmemset( script, 0, sizeof( script_t ) );\n\tstrcpy( script->filename, name );", """script = (script_t *) buffer;
+#ifdef __PSP2__
+    if (!script || ((uintptr_t)script & 7u))
+        Com_Error(ERR_FATAL,"VITA: misaligned script allocation %p",(void*)script);
+#endif
+    memset( script, 0, sizeof( script_t ) );
+    strcpy( script->filename, name );""")
