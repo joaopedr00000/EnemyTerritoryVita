@@ -94,7 +94,7 @@ void SND_setup(void)
 
 	cv  = Cvar_Get("com_soundMegs", DEF_COMSOUNDMEGS, CVAR_LATCH | CVAR_ARCHIVE);
 	scs = (cv->integer * 512); // q3 uses a value of 1536 - reverted to genuine ET value
-#ifdef __vita__
+#ifdef __PSP2__
 	// Reserve enough heap for renderer and native VM state on fresh installs.
 	if (scs < 512) scs = 512;
 	if (scs > 24 * 512) scs = 24 * 512;

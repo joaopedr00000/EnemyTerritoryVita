@@ -67,7 +67,7 @@ int demo_protocols[] =
 #define MIN_DEDICATED_COMHUNKMEGS   1
 #define MIN_COMHUNKMEGS             64
 
-#if defined(__vita__)
+#if defined(__PSP2__)
 #define DEF_COMHUNKMEGS             64
 #elif defined(FEATURE_RENDERER2)
 #define DEF_COMHUNKMEGS             512
@@ -1845,7 +1845,7 @@ void Com_InitHunkMemory(void)
 		pMsg      = "Minimum com_hunkMegs is %i, allocating %i megs.\n";
 	}
 
-	#ifdef __vita__
+	#ifdef __PSP2__
 	if (cv->integer > 80) {
 		Com_Printf("Vita: limiting hunk to 80 MB for sound and renderer headroom\n");
 		Cvar_SetValue("com_hunkMegs", 80);
