@@ -29,7 +29,7 @@ jobs:
           bash /tmp/bootstrap-vitasdk.sh
           export PATH="$VITASDK/bin:$PATH"
           echo "$VITASDK/bin" >> "$GITHUB_PATH"
-          for pkg in zlib libpng libjpeg-turbo libogg libvorbis speexdsp mpg123 curl taihen SceShaccCgExt vitaShaRK libmathneon vitaGL; do
+          for pkg in zlib libpng libjpeg-turbo libogg libvorbis speexdsp mpg123 zstd curl taihen SceShaccCgExt vitaShaRK libmathneon vitaGL; do
             vdpm "$pkg"
           done
           arm-vita-eabi-gcc --version

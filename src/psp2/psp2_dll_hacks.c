@@ -65,15 +65,6 @@ int module_exit( )
 
 sysfuncs_t g_engsysfuncs;
 
-#ifdef GAMEDLL
-typedef struct {
-	char *funcStr;
-	uint8_t *funcPtr;
-} funcList_t;
-
-extern funcList_t funcList[];
-#endif
-
 void _start() __attribute__ ((weak, alias ("module_start")));
 int module_start( SceSize argc, void *args )
 {
@@ -84,10 +75,5 @@ int module_start( SceSize argc, void *args )
 	arg->exports = psp2_exports;
 	g_engsysfuncs = arg->imports;
 
-#ifdef GAMEDLL
-	// HACK
-	funcList[14].funcPtr = (void*)g_engsysfuncs.pfnSnprintf;
-#endif
-
-	return SCE_KERNEL_START_SUCCESS;
+return SCE_KERNEL_START_SUCCESS;
 }
