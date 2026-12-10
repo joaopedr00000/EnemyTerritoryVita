@@ -236,6 +236,9 @@ static void R_LoadLightmaps(lump_t *l)
 
 	// create all the lightmaps
 	tr.numLightmaps = len / (LIGHTMAP_SIZE * LIGHTMAP_SIZE * 3);
+	if (len % (LIGHTMAP_SIZE * LIGHTMAP_SIZE * 3) ||
+	    tr.numLightmaps > MAX_LIGHTMAPS)
+		Ren_Drop("Invalid lightmap lump: %u bytes", len);
 	if (tr.numLightmaps == 1)
 	{
 		// FIXME: HACK: maps with only one lightmap turn up fullbright for some reason.
@@ -246,7 +249,8 @@ static void R_LoadLightmaps(lump_t *l)
 	for (i = 0 ; i < tr.numLightmaps ; i++)
 	{
 		// expand the 24 bit on-disk to 32 bit
-		intensity = R_ProcessLightmap(buf + i * LIGHTMAP_SIZE * LIGHTMAP_SIZE * 3, 3, LIGHTMAP_SIZE, LIGHTMAP_SIZE, image);
+		/* The synthetic second lightmap must duplicate the first, not read the next lump. */
+		intensity = R_ProcessLightmap(buf + (i < (int)(len / (LIGHTMAP_SIZE * LIGHTMAP_SIZE * 3)) ? i : 0) * LIGHTMAP_SIZE * LIGHTMAP_SIZE * 3, 3, LIGHTMAP_SIZE, LIGHTMAP_SIZE, image);
 		if (intensity > maxIntensity)
 		{
 			maxIntensity = intensity;
@@ -370,7 +374,13 @@ void *R_GetSurfMemory(int size)
 	byte *retval;
 
 	// round to cacheline
+	if (size < 0 || size > 0x7fffffe0)
+		Ren_Drop("R_GetSurfMemory: invalid allocation %d", size);
 	size = PAD(size, 32);
+	/* A single surface may exceed the chunk size. Allocating another
+	 * 256 KiB chunk in that case would overrun the hunk. */
+	if (size >= SURF_HUNK_MAXSIZE)
+		return ri.Hunk_Alloc(size, h_low);
 
 	surfHunkSize += size;
 	if (surfHunkSize >= SURF_HUNK_MAXSIZE)
@@ -2662,33 +2672,63 @@ void RE_LoadWorldMap(const char *name)
 	}
 
 	// load into heap
+#ifdef __PSP2__
+    extern void VitaBootLog(const char *);
+    extern void VitaMemoryLog(const char *);
+#define BSP_STAGE(x) do { VitaBootLog("BSP: " x); VitaMemoryLog("BSP " x); } while (0)
+#else
+#define BSP_STAGE(x) ((void)0)
+#endif
+	BSP_STAGE("begin");
 	Ren_UpdateScreen();
+	BSP_STAGE("shaders begin");
 	R_LoadShaders(&header->lumps[LUMP_SHADERS]);
+	BSP_STAGE("shaders done");
 	Ren_UpdateScreen();
+	BSP_STAGE("lightmaps begin");
 	R_LoadLightmaps(&header->lumps[LUMP_LIGHTMAPS]);
+	BSP_STAGE("lightmaps done");
 	Ren_UpdateScreen();
+	BSP_STAGE("planes begin");
 	R_LoadPlanes(&header->lumps[LUMP_PLANES]);
+	BSP_STAGE("planes done");
 	Ren_UpdateScreen();
 	//% R_LoadFogs( &header->lumps[LUMP_FOGS], &header->lumps[LUMP_BRUSHES], &header->lumps[LUMP_BRUSHSIDES] );
 	//% Ren_UpdateScreen();
+	BSP_STAGE("surfaces begin");
 	R_LoadSurfaces(&header->lumps[LUMP_SURFACES], &header->lumps[LUMP_DRAWVERTS], &header->lumps[LUMP_DRAWINDEXES]);
+	BSP_STAGE("surfaces done");
 	Ren_UpdateScreen();
+	BSP_STAGE("marksurfaces begin");
 	R_LoadMarksurfaces(&header->lumps[LUMP_LEAFSURFACES]);
+	BSP_STAGE("marksurfaces done");
 	Ren_UpdateScreen();
+	BSP_STAGE("nodes begin");
 	R_LoadNodesAndLeafs(&header->lumps[LUMP_NODES], &header->lumps[LUMP_LEAFS]);
+	BSP_STAGE("nodes done");
 	Ren_UpdateScreen();
+	BSP_STAGE("submodels begin");
 	R_LoadSubmodels(&header->lumps[LUMP_MODELS]);
+	BSP_STAGE("submodels done");
 	Ren_UpdateScreen();
 
 	// moved fog lump loading here, so fogs can be tagged with a model num
+	BSP_STAGE("fogs begin");
 	R_LoadFogs(&header->lumps[LUMP_FOGS], &header->lumps[LUMP_BRUSHES], &header->lumps[LUMP_BRUSHSIDES]);
+	BSP_STAGE("fogs done");
 	Ren_UpdateScreen();
 
+	BSP_STAGE("visibility begin");
 	R_LoadVisibility(&header->lumps[LUMP_VISIBILITY]);
+	BSP_STAGE("visibility done");
 	Ren_UpdateScreen();
+	BSP_STAGE("entities begin");
 	R_LoadEntities(&header->lumps[LUMP_ENTITIES]);
+	BSP_STAGE("entities done");
 	Ren_UpdateScreen();
+	BSP_STAGE("lightgrid begin");
 	R_LoadLightGrid(&header->lumps[LUMP_LIGHTGRID]);
+	BSP_STAGE("lightgrid done");
 	Ren_UpdateScreen();
 
 	s_worldData.dataSize = (byte *)ri.Hunk_Alloc(0, h_low) - startMarker;
@@ -2706,4 +2746,6 @@ void RE_LoadWorldMap(const char *name)
 	}
 
 	ri.FS_FreeFile(buffer);
+	BSP_STAGE("world ready");
+#undef BSP_STAGE
 }

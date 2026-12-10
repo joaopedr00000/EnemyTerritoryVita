@@ -1,4 +1,4 @@
-name: Vita B016
+name: Vita B017
 on:
   workflow_dispatch:
   push:
@@ -64,25 +64,28 @@ jobs:
         run: |
           set -euxo pipefail
           vita-make-fself -s vitaET.velf out/eboot.bin
-          vita-mksfoex -s TITLE_ID=WETLEGACY -s APP_VER=00.16 -d ATTRIBUTE2=12 "Enemy Territory Vita" out/param.sfo
+          vita-mksfoex -s TITLE_ID=WETLEGACY -s APP_VER=00.17 -d ATTRIBUTE2=12 "Enemy Territory Vita" out/param.sfo
           mkdir -p out/legacyvita
           (cd etmain && zip -q -r ../out/legacyvita/pak3_vita.pk3 .)
+          # The native client module is also available as a real PK3 entry for SV_TouchCGameDLL.
+          zip -q -j out/legacyvita/pak3_vita.pk3 out/modules/cgame.mp.arm.suprx
+          unzip -p out/legacyvita/pak3_vita.pk3 cgame.mp.arm.suprx | cmp - out/modules/cgame.mp.arm.suprx
           unzip -tq out/legacyvita/pak3_vita.pk3
           python3 -c 'import zipfile,re; z=zipfile.ZipFile("out/legacyvita/pak3_vita.pk3"); names=set(z.namelist()); root=z.read("ui/menus.txt").decode(); refs=re.findall(r"[\x22](ui/[^\x22]+[.]menu)[\x22]",root); assert refs and all(x in names for x in refs), [x for x in refs if x not in names]; print("Verified bundled UI menu sources:", len(refs))'
           vita-pack-vpk -s out/param.sfo -b out/eboot.bin \
             -a out/modules/cgame.mp.arm.suprx=modules/cgame.mp.arm.suprx \
             -a out/modules/qagame.mp.arm.suprx=modules/qagame.mp.arm.suprx \
             -a out/legacyvita/pak3_vita.pk3=legacyvita/pak3_vita.pk3 \
-            out/EnemyTerritoryVita-B016.vpk
+            out/EnemyTerritoryVita-B017.vpk
           for entry in eboot.bin legacyvita/pak3_vita.pk3 modules/cgame.mp.arm.suprx modules/qagame.mp.arm.suprx; do
-            unzip -p out/EnemyTerritoryVita-B016.vpk "$entry" > out/verify.bin
+            unzip -p out/EnemyTerritoryVita-B017.vpk "$entry" > out/verify.bin
             test -s out/verify.bin
           done
           rm out/verify.bin
-          test -s out/EnemyTerritoryVita-B016.vpk
-          unzip -t out/EnemyTerritoryVita-B016.vpk
-          python3 tools/verify-vita-memory.py out/EnemyTerritoryVita-B016.vpk | tee out/logs/extended-memory.txt
-          printf '%s\n' 'Install the VPK over B015. UI VM is built in; gameplay VMs load on demand and remain experimental. Private bundled UI resources are isolated from server mods. Multiplayer gameplay and mod compatibility remain unvalidated. Keep existing saves. Add original pak0.pk3, pak1.pk3, pak2.pk3 into ux0:data/ETLegacy/etmain/. Runtime shader compiler libshacccg.suprx is required. Experimental; not validated on hardware.' > out/INSTALL.txt
+          test -s out/EnemyTerritoryVita-B017.vpk
+          unzip -t out/EnemyTerritoryVita-B017.vpk
+          python3 tools/verify-vita-memory.py out/EnemyTerritoryVita-B017.vpk | tee out/logs/extended-memory.txt
+          printf '%s\n' 'Install the VPK over B016. UI VM is built in; gameplay VMs load on demand and remain experimental. Private bundled UI resources are isolated from server mods. Multiplayer gameplay and mod compatibility remain unvalidated. Keep existing saves. Add original pak0.pk3, pak1.pk3, pak2.pk3 into ux0:data/ETLegacy/etmain/. Runtime shader compiler libshacccg.suprx is required. Experimental; not validated on hardware.' > out/INSTALL.txt
           git rev-parse HEAD > out/commit.txt
           mkdir -p out/symbols
           cp vitaET.elf.unstripped.elf out/symbols/
@@ -92,21 +95,21 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: B016-internal-candidate
+          name: B017-internal-candidate
           path: |
-            out/EnemyTerritoryVita-B016.vpk
+            out/EnemyTerritoryVita-B017.vpk
             out/INSTALL.txt
             out/commit.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: B016-debug-symbols
+          name: B017-debug-symbols
           path: out/symbols/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: B016-build-logs
+          name: B017-build-logs
           path: out/logs/
           if-no-files-found: warn

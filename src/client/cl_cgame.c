@@ -769,7 +769,13 @@ intptr_t CL_CgameSystemCalls(intptr_t *args)
 	case CG_S_STARTSTREAMINGSOUND:
 		return S_StartStreamingSound(VMA(1), VMA(2), args[3], args[4], args[5]);
 	case CG_R_LOADWORLDMAP:
+#ifdef __PSP2__
+        { extern void VitaBootLog(const char *); VitaBootLog("CGAME: begin renderer world load"); }
+#endif
 		re.LoadWorld(VMA(1));
+#ifdef __PSP2__
+        { extern void VitaBootLog(const char *); VitaBootLog("CGAME: renderer world load returned"); }
+#endif
 		return 0;
 	case CG_R_REGISTERMODEL:
 		return re.RegisterModel(VMA(1));
