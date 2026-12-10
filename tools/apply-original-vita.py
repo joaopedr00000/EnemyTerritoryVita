@@ -133,3 +133,6 @@ change("renderer/tr_main.c", "qglHint( GL_FOG_HINT, curfog->hint );", "#ifndef _
 change("renderer/tr_backend.c", "// counting up the number of increments that have happened\n\tif ( r_measureOverdraw->integer ) {", "// counting up the number of increments that have happened\n#ifndef __PSP2__\n\tif ( r_measureOverdraw->integer ) {")
 change("renderer/tr_backend.c", "ri.Hunk_FreeTempMemory( stencilReadback );\n\t}", "ri.Hunk_FreeTempMemory( stencilReadback );\n\t}\n#endif")
 change("splines/splines.cpp", "qglRasterPos3fv( v );\n\tqglCallLists( strlen( label ), GL_UNSIGNED_BYTE, label );", "#ifndef __PSP2__\n\tqglRasterPos3fv( v );\n\tqglCallLists( strlen( label ), GL_UNSIGNED_BYTE, label );\n#endif")
+
+# GCC C99 inline semantics: this helper has no external callers.
+change("renderer/tr_animation_mdm.c", "__inline void Matrix4MultiplyInto3x3AndTranslation(", "static __inline void Matrix4MultiplyInto3x3AndTranslation(")

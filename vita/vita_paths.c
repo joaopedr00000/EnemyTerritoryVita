@@ -22,7 +22,7 @@ static char *DataRoot(void)
     return dataRoot;
 }
 
-void Sys_Mkdir(const char *path) { EnsureDirectory(path); }
+void Sys_Mkdir(const char *path) { size_t n=strlen(path); if(n && path[n-1]==':') return; EnsureDirectory(path); }
 char *Sys_DefaultBasePath(void) { return DataRoot(); }
 char *Sys_DefaultInstallPath(void) { return DataRoot(); }
 char *Sys_DefaultHomePath(void) { return DataRoot(); }

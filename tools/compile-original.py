@@ -37,7 +37,7 @@ groups={
 }
 cc=os.environ.get("CC","arm-vita-eabi-gcc")
 flags=["-std=gnu99","-D__PSP2__","-DNDEBUG","-mcpu=cortex-a9","-mfpu=neon",
-       "-mfloat-abi=softfp","-O2","-fcommon","-fno-short-enums","-fsigned-char",
+       "-mfloat-abi=hard","-O2","-fcommon","-fno-short-enums","-fsigned-char",
        "-ffunction-sections","-fdata-sections","-Wno-error=implicit-function-declaration",
        "-Wno-error=incompatible-pointer-types","-include",str(root/"vita/arm_config.h"),"-I"+str(src)]
 def run(task):
@@ -80,13 +80,13 @@ for group in ("ui","cgame","qagame"):
     native.append(namespaced)
 engine=[obj for g,obj,code in results if g not in ("ui","cgame","qagame")]
 elf=out/"Original-ET.elf"
-checked(["arm-vita-eabi-g++","-mcpu=cortex-a9","-mfpu=neon","-mfloat-abi=softfp","-Wl,-q","-o",elf,*engine,*native,
-         "-Wl,--start-group","-lvitaGL","-lvitashark","-lSceShaccCgExt","-lcurl","-lssl","-lcrypto","-lz","-lm","-lc","-lstdc++","-lpthread",
+checked(["arm-vita-eabi-g++","-mcpu=cortex-a9","-mfpu=neon","-mfloat-abi=hard","-Wl,-q","-o",elf,*engine,*native,
+         "-Wl,--start-group","-lvitaGL","-lvitashark","-lSceShaccCgExt","-lcurl","-lssl","-lcrypto","-lzstd","-lz","-lmathneon","-lm","-lc","-lstdc++","-lpthread",
          "-lSceDisplay_stub","-lSceGxm_stub","-lSceCtrl_stub","-lSceAudio_stub","-lSceSysmodule_stub","-lSceNet_stub","-lSceNetCtl_stub","-lScePower_stub","-lSceAppMgr_stub","-lSceAppUtil_stub","-lSceLibKernel_stub","-lSceIofilemgr_stub","-lSceSysmem_stub","-lSceCommonDialog_stub","-lSceShaccCg_stub","-lSceKernelDmacMgr_stub","-ltaihen_stub","-Wl,--end-group"])
 checked(["arm-vita-eabi-size",elf])
 checked(["vita-elf-create",elf,out/"Original-ET.velf"])
 checked(["vita-make-fself","-s",out/"Original-ET.velf",out/"eboot.bin"])
-checked(["vita-mksfoex","-s","TITLE_ID=WFET00001","-s","APP_VER=00.05","-d","ATTRIBUTE2=12","Wolfenstein Enemy Territory",out/"param.sfo"])
+checked(["vita-mksfoex","-s","TITLE_ID=WFET00001","-s","APP_VER=00.08","-d","ATTRIBUTE2=12","Wolfenstein Enemy Territory",out/"param.sfo"])
 checked(["vita-pack-vpk","-s",out/"param.sfo","-b",out/"eboot.bin",out/"Original-ET.vpk"])
 checked(["unzip","-t",out/"Original-ET.vpk"])
 print("INTERNAL CANDIDATE ONLY: gameplay not yet validated.")

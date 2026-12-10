@@ -1,4 +1,4 @@
-name: Original ET O007 ARM compile
+name: Original ET O008 ARM compile
 on:
   push:
     branches: [original-et]
@@ -28,6 +28,8 @@ jobs:
           echo "$VITASDK/bin" >> "$GITHUB_PATH"
           vdpm zlib
           vdpm curl
+          vdpm zstd
+          vdpm libmathneon
           for pkg in taihen SceShaccCgExt vitaShaRK vitaGL; do vdpm "$pkg"; done
           arm-vita-eabi-gcc --version
       - name: Compile, link and package original ET candidate
@@ -41,7 +43,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: O005-original-compile-diagnostics
+          name: O008-original-compile-diagnostics
           path: out/logs/
           if-no-files-found: warn
 

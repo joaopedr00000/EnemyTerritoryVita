@@ -22,7 +22,7 @@ void Sys_Print(const char *msg) {
     if(fd>=0){sceIoWrite(fd,msg,strlen(msg));sceIoClose(fd);}
 }
 void Sys_Error(const char *fmt,...) {
-    char s[2048];va_list ap;va_start(ap,fmt);vsnprintf(s,sizeof(s),fmt,ap);va_end(ap);
+    char s[2048];va_list ap;va_start(ap,fmt);Q_vsnprintf(s,sizeof(s),fmt,ap);va_end(ap);
     WetBootLog(s); Sys_Print(s); Sys_Print("\n");
     sceKernelExitProcess(1);
     for(;;) sceKernelDelayThread(100000);
@@ -143,3 +143,6 @@ int main(void){
     if(sceKernelStartThread(th,0,NULL)<0)return 1;
     sceKernelWaitThreadEnd(th,NULL,NULL);return 0;
 }
+
+/* Vita files do not need executable POSIX permission bits for native modules. */
+void Sys_Chmod(char *file,int mode){struct stat st;if(stat(file,&st)==0)chmod(file,st.st_mode|mode);}
