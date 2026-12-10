@@ -130,7 +130,7 @@ static int EngineThread(SceSize argc,void *arg){
     Sys_DefaultInstallPath();
     sceIoRemove(WET_DATA_ROOT "/boot.log");sceIoRemove(WET_DATA_ROOT "/engine.log");
     WetBootLog("ORIGINAL: starting engine");
-    char cmd[]="+set com_hunkMegs 64 +set com_zoneMegs 24 +set com_soundMegs 8 +set r_cache 0 +set r_cacheShaders 0 +set r_mode 3 +set r_smp 0 +set r_fullscreen 1 +set r_picmip 1 +set r_texturebits 32 +set r_ext_compressed_textures 0 +set r_clampToEdge 1 +set vm_cgame 0 +set vm_game 0 +set vm_ui 0";
+    char cmd[]="+set com_hunkMegs 64 +set com_zoneMegs 24 +set com_soundMegs 8 +set r_cache 1 +set r_cacheShaders 1 +set r_cacheModels 0 +set r_mode 3 +set r_smp 0 +set r_fullscreen 1 +set r_picmip 1 +set r_texturebits 32 +set r_ext_compressed_textures 0 +set r_clampToEdge 1 +set vm_cgame 0 +set vm_game 0 +set vm_ui 0";
     Com_Init(cmd);NET_Init();
     WetBootLog("ORIGINAL: engine initialized");
     WetStartFixture();

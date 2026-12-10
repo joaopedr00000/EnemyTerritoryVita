@@ -322,3 +322,15 @@ change("renderer/tr_image.c", "image = tr.images[tr.numImages] = R_CacheImageAll
     tr.images[tr.numImages]=image;""")
 change("renderer/tr_image.c", "qglGenTextures( 1, &image->texnum );", """qglGenTextures( 1, &image->texnum );
     if (!image->texnum) ri.Error(ERR_DROP,"Texture handle allocation failed for %s",name);""")
+ 
+# O014 observed a low pointer immediately after a shader-stage allocation
+# following a renderer restart. Keep the original zone-backed shader cache.
+# Report invalid allocator results before copying a stage into unmapped memory.
+change("renderer/tr_shader.c", "newShader->stages[i] = R_CacheShaderAlloc( NULL, sizeof( stages[i] ) );", """newShader->stages[i] = R_CacheShaderAlloc( NULL, sizeof( stages[i] ) );
+        if ((uintptr_t)newShader->stages[i] < 0x80000000u)
+            ri.Error(ERR_DROP,"Invalid shader-stage allocation: %s stage %d pointer %p",shader.name,i,newShader->stages[i]);""")
+change("qcommon/common.c", "memset( buf, 0, size );\n\n#ifdef HUNK_DEBUG", """if ((uintptr_t)buf < 0x80000000u)
+        Com_Error(ERR_FATAL,"Invalid Hunk_Alloc pointer %p base %p bytes %d",buf,s_hunkData,size);
+    memset( buf, 0, size );
+
+#ifdef HUNK_DEBUG""")
