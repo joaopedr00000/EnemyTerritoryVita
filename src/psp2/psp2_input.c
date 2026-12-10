@@ -122,8 +122,27 @@ qboolean IN_IsNumLockDown(void)
 	return qfalse;
 }
 
+extern int VitaIMEActive(void);
+extern void VitaIMEPoll(void);
 void IN_Frame( void )
 {
+    static int suppressUntilRelease;
+    if (VitaIMEActive()) {
+        VitaIMEPoll();
+        suppressUntilRelease = 1;
+        return;
+    }
+    if (suppressUntilRelease) {
+        SceCtrlData held = {0};
+        SceTouchData finger = {0};
+        if (sceCtrlPeekBufferPositive(0,&held,1) <= 0 || held.buttons ||
+            sceTouchPeek(SCE_TOUCH_PORT_FRONT,&finger,1) <= 0 || finger.reportNum) return;
+        oldkeys = oldanalogs = 0;
+        old_x = -1; touch_down = 0; hires_x = hires_y = 0;
+        Key_ClearStates();
+        suppressUntilRelease = 0;
+        return;
+    }
 	SceCtrlData keys = {0};
     int rc = sceCtrlPeekBufferPositive(0, &keys, 1);
     int time = Sys_Milliseconds();

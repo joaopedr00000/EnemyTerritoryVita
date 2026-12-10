@@ -1,4 +1,4 @@
-name: Vita B010
+name: Vita B011
 on:
   workflow_dispatch:
   push:
@@ -55,7 +55,7 @@ jobs:
         run: |
           set -euxo pipefail
           vita-make-fself -s vitaET.velf out/eboot.bin
-          vita-mksfoex -s TITLE_ID=WETLEGACY -s APP_VER=00.10 -d ATTRIBUTE2=12 "Enemy Territory Vita" out/param.sfo
+          vita-mksfoex -s TITLE_ID=WETLEGACY -s APP_VER=00.11 -d ATTRIBUTE2=12 "Enemy Territory Vita" out/param.sfo
           mkdir -p out/legacyvita
           (cd etmain && zip -q -r ../out/legacyvita/pak3_vita.pk3 .)
           unzip -tq out/legacyvita/pak3_vita.pk3
@@ -63,16 +63,16 @@ jobs:
             -a out/modules/cgame.mp.arm.suprx=modules/cgame.mp.arm.suprx \
             -a out/modules/qagame.mp.arm.suprx=modules/qagame.mp.arm.suprx \
             -a out/legacyvita/pak3_vita.pk3=legacyvita/pak3_vita.pk3 \
-            out/EnemyTerritoryVita-B010.vpk
+            out/EnemyTerritoryVita-B011.vpk
           for entry in eboot.bin legacyvita/pak3_vita.pk3 modules/cgame.mp.arm.suprx modules/qagame.mp.arm.suprx; do
-            unzip -p out/EnemyTerritoryVita-B010.vpk "$entry" > out/verify.bin
+            unzip -p out/EnemyTerritoryVita-B011.vpk "$entry" > out/verify.bin
             test -s out/verify.bin
           done
           rm out/verify.bin
-          test -s out/EnemyTerritoryVita-B010.vpk
-          unzip -t out/EnemyTerritoryVita-B010.vpk
-          python3 tools/verify-vita-memory.py out/EnemyTerritoryVita-B010.vpk | tee out/logs/extended-memory.txt
-          printf '%s\n' 'Install the VPK over B009. UI VM is built in; gameplay VMs load on demand and remain experimental. This is a menu-only diagnostic build; gameplay has not been validated. Keep existing saves. Add original pak0.pk3, pak1.pk3, pak2.pk3 into ux0:data/ETLegacy/etmain/. Runtime shader compiler libshacccg.suprx is required. Experimental; not validated on hardware.' > out/INSTALL.txt
+          test -s out/EnemyTerritoryVita-B011.vpk
+          unzip -t out/EnemyTerritoryVita-B011.vpk
+          python3 tools/verify-vita-memory.py out/EnemyTerritoryVita-B011.vpk | tee out/logs/extended-memory.txt
+          printf '%s\n' 'Install the VPK over B010. UI VM is built in; gameplay VMs load on demand and remain experimental. This is a menu-only diagnostic build; gameplay has not been validated. Keep existing saves. Add original pak0.pk3, pak1.pk3, pak2.pk3 into ux0:data/ETLegacy/etmain/. Runtime shader compiler libshacccg.suprx is required. Experimental; not validated on hardware.' > out/INSTALL.txt
           git rev-parse HEAD > out/commit.txt
           mkdir -p out/symbols
           cp vitaET.elf.unstripped.elf out/symbols/
@@ -82,21 +82,21 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: EnemyTerritoryVita-B010
+          name: EnemyTerritoryVita-B011
           path: |
-            out/EnemyTerritoryVita-B010.vpk
+            out/EnemyTerritoryVita-B011.vpk
             out/INSTALL.txt
             out/commit.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: B010-debug-symbols
+          name: B011-debug-symbols
           path: out/symbols/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: B010-build-logs
+          name: B011-build-logs
           path: out/logs/
           if-no-files-found: warn

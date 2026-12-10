@@ -210,7 +210,10 @@ void GLimp_Init(glconfig_t *glConfig, windowContext_t *context)
 	glConfig->isFullscreen = qtrue;
 	
 	if (!inited){
-		vglInitExtended(0x10000, glConfig->vidWidth, glConfig->vidHeight, 0x2000000, SCE_GXM_MULTISAMPLE_2X);
+		/* Retain native dialog headroom instead of claiming every graphics pool. */
+        vglInitWithCustomThreshold(0x10000, glConfig->vidWidth, glConfig->vidHeight,
+            32*1024*1024, 8*1024*1024, 8*1024*1024,
+            SCE_KERNEL_MAX_MAIN_CDIALOG_MEM_SIZE, SCE_GXM_MULTISAMPLE_2X);
 		Ren_Print("vitaGL initialized successfully!\n");
 		VitaBootLog("vitaGL context initialized (MSAA 2x)");
 		
@@ -258,9 +261,10 @@ GLimp_EndFrame
 Responsible for doing a swapbuffers
 ===============
 */
+extern int VitaIMEActive(void);
 void GLimp_EndFrame( void )
 {
-	vglSwapBuffers(GL_FALSE);
+	vglSwapBuffers(VitaIMEActive() ? GL_TRUE : GL_FALSE);
 	vglIndexPointerMapped(indices);
 	gVertexBuffer = gVertexBufferPtr;
 	gColorBuffer = gColorBufferPtr;

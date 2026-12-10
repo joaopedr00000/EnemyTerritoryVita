@@ -1472,6 +1472,21 @@ void Item_CalcTextFieldCursor(itemDef_t *item)
  * @brief Item_HandleTextFieldSelect
  * @param[in] item
  */
+#if defined(__PSP2__) && defined(VITA_BUILTIN_VM)
+extern int VitaIMEOpen(const char *cvar, const char *initial, int maxChars, int numeric);
+static qboolean Item_VitaKeyboard(itemDef_t *item)
+{
+    char initial[1024];
+    editFieldDef_t *edit;
+    if (!item || !item->cvar) return qfalse;
+    edit = (editFieldDef_t *)item->typeData;
+    DC->getCVarString(item->cvar, initial, sizeof(initial));
+    if (!VitaIMEOpen(item->cvar, initial, edit ? edit->maxChars : 0,
+                     item->type == ITEM_TYPE_NUMERICFIELD)) return qfalse;
+    CLEAR_EDITITEM();
+    return qtrue;
+}
+#endif
 void Item_HandleTextFieldSelect(itemDef_t *item)
 {
 	if (item)
@@ -3922,6 +3937,9 @@ void Item_KeyboardActivate(itemDef_t *item)
 
 	if (TEXTFIELD(item->type))
 	{
+#if defined(__PSP2__) && defined(VITA_BUILTIN_VM)
+        if (Item_VitaKeyboard(item)) return;
+#endif
 		Item_HandleTextFieldSelect(item);
 	}
 	else
@@ -3962,6 +3980,9 @@ void Item_MouseActivate(itemDef_t *item)
 				editPtr->paintOffset = 0;
 			}
 
+			#if defined(__PSP2__) && defined(VITA_BUILTIN_VM)
+            if (Item_VitaKeyboard(item)) return;
+#endif
 			Item_HandleTextFieldSelect(item);
 
 			// see elsewhere for venomous comment about this particular piece of "functionality"
