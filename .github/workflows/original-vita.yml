@@ -1,4 +1,4 @@
-name: Original ET O013 ARM compile
+name: Original ET O014 ARM compile
 on:
   push:
     branches: [original-et]
@@ -45,7 +45,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: O013-original-compile-diagnostics
+          name: O014-original-compile-diagnostics
           path: out/logs/
           if-no-files-found: warn
 

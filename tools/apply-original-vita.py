@@ -282,3 +282,43 @@ data=p.read_bytes()
 old=b"while ( token[0] )\n\t\t\t\t\tCOM_ParseExt( text, qfalse );"
 if data.count(old)!=2: raise RuntimeError("Unexpected animmap anchor")
 p.write_bytes(data.replace(old,b"while ( token[0] )\n\t\t\t\t\ttoken = COM_ParseExt( text, qfalse );"))
+
+# O013 found a crash inside R_CreateImage of the 512x512 menu mask.
+# Keep the original RGBA image but use vitaGL's native mipmap chain creation.
+change("renderer/tr_image.c", "qglTexImage2D( GL_TEXTURE_2D, 0, internalFormat, scaled_width, scaled_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, scaledBuffer );\n\n\tif ( mipmap ) {", """ri.Printf(PRINT_ALL,"VITA: base texture upload %dx%d mip=%d\\n",scaled_width,scaled_height,mipmap);
+    qglTexImage2D( GL_TEXTURE_2D, 0, internalFormat, scaled_width, scaled_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, scaledBuffer );
+    GL_CheckErrors();
+#ifdef __PSP2__
+    if (mipmap) {
+        glGenerateMipmap(GL_TEXTURE_2D);
+        GL_CheckErrors();
+    }
+#else
+    if ( mipmap ) {""")
+change("renderer/tr_image.c", "\n\t}\ndone:\n", "\n\t}\n#endif\ndone:\n")
+# Persistent scratch buffers must preserve their previous allocation on OOM.
+p=src/"renderer/tr_image.c"
+s=p.read_bytes()
+start=s.index(b"void *R_GetImageBuffer( int size, bufferMemType_t bufferType ) {")
+end=s.index(b"\nvoid R_FreeImageBuffer",start)
+s=s[:start]+b"""void *R_GetImageBuffer( int size, bufferMemType_t bufferType ) {
+    if (size <= 0 || bufferType < 0 || bufferType >= BUFFER_MAX_TYPES)
+        ri.Error(ERR_DROP,"Invalid image buffer request %d",size);
+    if (!imageBufferPtr[bufferType] || size > imageBufferSize[bufferType]) {
+        int capacity = size < R_IMAGE_BUFFER_SIZE ? R_IMAGE_BUFFER_SIZE : size;
+        void *next = realloc(imageBufferPtr[bufferType],capacity);
+        if (!next) ri.Error(ERR_DROP,"Image scratch allocation failed: %d bytes",capacity);
+        imageBufferPtr[bufferType]=next;
+        imageBufferSize[bufferType]=capacity;
+    }
+    return imageBufferPtr[bufferType];
+}
+"""+s[end:]
+p.write_bytes(s)
+change("renderer/tr_image.c", "if ( !imageBufferPtr[bufferType] ) {\n\t\t\treturn;", "if ( !imageBufferPtr[bufferType] ) {\n\t\t\tcontinue;")
+change("renderer/tr_image.c", "image = tr.images[tr.numImages] = R_CacheImageAlloc( sizeof( image_t ) );", """image = R_CacheImageAlloc(sizeof(image_t));
+    if (!image) ri.Error(ERR_DROP,"Image descriptor allocation failed for %s",name);
+    memset(image,0,sizeof(*image));
+    tr.images[tr.numImages]=image;""")
+change("renderer/tr_image.c", "qglGenTextures( 1, &image->texnum );", """qglGenTextures( 1, &image->texnum );
+    if (!image->texnum) ri.Error(ERR_DROP,"Texture handle allocation failed for %s",name);""")
