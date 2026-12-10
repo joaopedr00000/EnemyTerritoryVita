@@ -54,7 +54,7 @@ jobs:
       - name: Boot in rolling Linux environment
         shell: bash
         run: |
-          docker run --rm -v "$PWD:/work" -w /work archlinux:latest bash -lc 'pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth xorg-xdpyinfo xdotool imagemagick mesa-utils mesa vulkan-swrast vulkan-tools qt6-base qt6-multimedia qt6-svg ffmpeg sdl3 unzip curl openssl && bash tools/vita3k-smoke.sh lab/input/EnemyTerritoryVita-B006-r1.vpk'
+          docker run --rm -e ET_LAB_PROFILE=1 -v "$PWD:/work" -w /work archlinux:latest bash -lc 'pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth xorg-xdpyinfo xdotool imagemagick mesa-utils mesa vulkan-swrast vulkan-tools qt6-base qt6-multimedia qt6-svg ffmpeg sdl3 unzip curl openssl && bash tools/vita3k-smoke.sh lab/input/EnemyTerritoryVita-B006-r1.vpk'
       - uses: actions/upload-artifact@v4
         if: success()
         with:

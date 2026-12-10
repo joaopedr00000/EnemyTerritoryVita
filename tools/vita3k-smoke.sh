@@ -75,6 +75,14 @@ for pak in pak0.pk3 pak1.pk3 pak2.pk3; do
   test -n "$src"
   cp "$src" "$FS/ux0/data/ETLegacy/etmain/$pak"
 done
+# Optional test fixture: reproduce the normal startup of an existing profile.
+if [[ "${ET_LAB_PROFILE:-0}" == 1 ]]; then
+  PROFILE="$FS/ux0/data/ETLegacy/home/legacyvita/profiles/VitaLab"
+  mkdir -p "$PROFILE"
+  printf '"VitaLab"\n' > "$PROFILE/profile.dat"
+  printf '"VitaLab"\n' > "$PROFILE/../defaultprofile.dat"
+  printf 'seta name "VitaLab"\nseta r_mode "3"\nseta r_fullscreen "1"\nseta com_hunkMegs "64"\n' > "$PROFILE/etconfig.cfg"
+fi
 # Launch installed application, without changing its executable or bypassing checks.
 "$EMU" --frontend sdl -r WETLEGACY -B OpenGL -l 1 > "$E/emulator-console.log" 2>&1 &
 EMU_PID=$!
