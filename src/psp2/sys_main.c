@@ -227,10 +227,18 @@ void Sys_AnsiColorPrint( const char *msg )
 Sys_Print
 =================
 */
+void VitaLogWrite(const char *path, const char *msg)
+{
+    SceUID fd = sceIoOpen(path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_APPEND, 0666);
+    if (fd >= 0) {
+        sceIoWrite(fd, msg, strlen(msg));
+        sceIoClose(fd);
+    }
+}
+void VitaBootLog(const char *stage);
 void Sys_Print( const char *msg )
 {
-	FILE *log = fopen("ux0:data/ETLegacy/log.txt", "a");
-	if (log) { fputs(msg, log); fclose(log); }
+	VitaLogWrite("ux0:/data/ETLegacy/engine-b004.log", msg);
 	CON_Print( msg );
 }
 
@@ -248,6 +256,7 @@ void Sys_Error( const char *error, ... )
 	Q_vsnprintf (string, sizeof(string), error, argptr);
 	va_end (argptr);
 
+	VitaBootLog(string);
 	Sys_ErrorDialog( string );
 
 	Sys_Exit( 3 );
@@ -388,7 +397,9 @@ void *Sys_LoadGameDll(const char *name, qboolean extract,
 	}
 
 	Com_DPrintf( "Loading DLL file: %s\n", full_lib);
+	VitaBootLog(full_lib);
 	libHandle = Sys_LoadLibrary(full_lib);
+	VitaBootLog(libHandle ? "native library loaded" : "native library load failed");
 
 	if(!libHandle)
 	{
@@ -408,7 +419,9 @@ void *Sys_LoadGameDll(const char *name, qboolean extract,
 	}
 
 	Com_DPrintf ( "Sys_LoadGameDll(%s) found vmMain function at %p\n", full_lib, *entryPoint );
+	VitaBootLog("before dllEntry");
 	dllEntry( systemcalls );
+	VitaBootLog("after dllEntry");
 
 	return libHandle;
 }
@@ -526,13 +539,9 @@ main
 */
 void VitaBootLog(const char *stage)
 {
-	FILE *log;
-	sceIoMkdir("ux0:data/ETLegacy", 0777);
-	log = fopen("ux0:data/ETLegacy/boot-b003.log", "a");
-	if (log) {
-		fprintf(log, "B003: %s\n", stage);
-		fclose(log);
-	}
+    char msg[1200];
+    snprintf(msg, sizeof(msg), "B004: %s\n", stage);
+    VitaLogWrite("ux0:/data/ETLegacy/boot-b004.log", msg);
 }
 
 int wolfet_main(SceSize argc, void *argv)
@@ -572,11 +581,22 @@ extern void IN_Init();
 
 int main(int argc, char **argv) {
 	sceIoMkdir("ux0:data/ETLegacy", 0777);
-	remove("ux0:data/ETLegacy/boot-b003-prev.log");
-	rename("ux0:data/ETLegacy/boot-b003.log", "ux0:data/ETLegacy/boot-b003-prev.log");
-	remove("ux0:data/ETLegacy/log-prev.txt");
-	rename("ux0:data/ETLegacy/log.txt", "ux0:data/ETLegacy/log-prev.txt");
+	sceIoRemove("ux0:/data/ETLegacy/boot-b004-prev.log");
+    sceIoRename("ux0:/data/ETLegacy/boot-b004.log", "ux0:/data/ETLegacy/boot-b004-prev.log");
+    sceIoRemove("ux0:/data/ETLegacy/engine-b004-prev.log");
+    sceIoRename("ux0:/data/ETLegacy/engine-b004.log", "ux0:/data/ETLegacy/engine-b004-prev.log");
+    VitaLogWrite("ux0:/data/ETLegacy/engine-b004.log", "B004: new session\n");
 	VitaBootLog("application started");
+    {
+        const char *files[] = {"app0:/modules/ui.mp.arm.suprx", "app0:/modules/cgame.mp.arm.suprx", "app0:/modules/qagame.mp.arm.suprx", "app0:/legacyvita/pak3_vita.pk3"};
+        for (unsigned int n = 0; n < sizeof(files)/sizeof(files[0]); n++) {
+            SceIoStat st;
+            char msg[256];
+            int rc = sceIoGetstat(files[n], &st);
+            snprintf(msg, sizeof(msg), "preflight %s rc=0x%08X size=%llu", files[n], (unsigned int)rc, rc >= 0 ? (unsigned long long)st.st_size : 0ULL);
+            VitaBootLog(msg);
+        }
+    }
 	
 	// Setting maximum clocks
 	scePowerSetArmClockFrequency(444);

@@ -2537,6 +2537,7 @@ void CL_InitRenderer(void)
  * @brief After the server has cleared the hunk, these will need to be restarted
  * This is the only place that any of these functions are called from
  */
+extern void VitaBootLog(const char *stage);
 void CL_StartHunkUsers(void)
 {
 	if (!com_cl_running)
@@ -2551,26 +2552,34 @@ void CL_StartHunkUsers(void)
 
 	if (!cls.rendererStarted)
 	{
+		VitaBootLog("before CL_InitRenderer");
 		CL_InitRenderer();
+		VitaBootLog("after CL_InitRenderer");
 		cls.rendererStarted = qtrue;
 	}
 
 	if (!cls.soundStarted)
 	{
 		cls.soundStarted = qtrue;
+		VitaBootLog("before S_Init");
 		S_Init();
+		VitaBootLog("after S_Init");
 	}
 
 	if (!cls.soundRegistered)
 	{
 		cls.soundRegistered = qtrue;
+		VitaBootLog("before S_BeginRegistration");
 		S_BeginRegistration();
+		VitaBootLog("after S_BeginRegistration");
 	}
 
 	if (!cls.uiStarted)
 	{
 		cls.uiStarted = qtrue;
+		VitaBootLog("before CL_InitUI");
 		CL_InitUI();
+		VitaBootLog("after CL_InitUI");
 	}
 }
 

@@ -49,8 +49,8 @@ void log2file(const char *format, ...) {
 	va_end(arg);
 	int i;
 	
-	FILE* f = fopen("ux0:data/ETLegacy/log.txt", "a+");
-	if (f) { fputs(msg, f); fputc('\n', f); fclose(f); }
+	extern void VitaBootLog(const char *stage);
+    VitaBootLog(msg);
 }
 
 #ifndef RELEASE

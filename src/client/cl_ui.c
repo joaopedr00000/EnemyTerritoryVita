@@ -1389,18 +1389,23 @@ void CL_ShutdownUI(void)
 /**
  * @brief CL_InitUI
  */
+extern void VitaBootLog(const char *stage);
 void CL_InitUI(void)
 {
 	int v;
 
+	VitaBootLog("before VM_Create UI");
 	uivm = VM_Create("ui", qtrue, CL_UISystemCalls, VMI_NATIVE);
+	VitaBootLog(uivm ? "UI VM created" : "UI VM failed");
 	if (!uivm)
 	{
 		Com_Error(ERR_FATAL, "VM_Create on UI failed");
 	}
 
 	// sanity check
+	VitaBootLog("before UI_GETAPIVERSION");
 	v = VM_Call(uivm, UI_GETAPIVERSION);
+	VitaBootLog("after UI_GETAPIVERSION");
 	if (v != UI_API_VERSION)
 	{
 		Com_Error(ERR_FATAL, "User Interface is version %d, expected %d", v, UI_API_VERSION);
@@ -1408,7 +1413,9 @@ void CL_InitUI(void)
 	}
 
 	// init for this gamestate
+	VitaBootLog("before UI_INIT");
 	VM_Call(uivm, UI_INIT, (cls.state >= CA_AUTHORIZING && cls.state < CA_ACTIVE), qtrue, ETLEGACY_VERSION_INT);
+	VitaBootLog("after UI_INIT");
 }
 
 qboolean UI_checkKeyExec(int key)
