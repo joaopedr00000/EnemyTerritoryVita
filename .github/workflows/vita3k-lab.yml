@@ -32,7 +32,7 @@ jobs:
       - name: Install graphical environment
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xauth xdotool imagemagick mesa-utils libgl1-mesa-dri mesa-vulkan-drivers libegl1 libgl1 libxcb-cursor0 libxkbcommon-x11-0 libasound2t64 libfuse2t64 unzip curl
+          sudo apt-get install -y xvfb xauth xdotool imagemagick mesa-utils libgl1-mesa-dri mesa-vulkan-drivers libegl1 libgl1 libxcb-cursor0 libxkbcommon-x11-0 libasound2t64 libfuse2t64 unzip curl vulkan-tools libqt6core6t64 libqt6gui6t64 libqt6widgets6t64 libqt6network6t64 libqt6opengl6t64 libqt6openglwidgets6t64 libqt6svg6 qt6-qpa-plugins libavcodec60 libavformat60 libavutil58 libswscale7 libswresample4 libvulkan1
       - name: Boot game and capture evidence
         shell: bash
         run: bash tools/vita3k-smoke.sh lab/input/EnemyTerritoryVita-B005.vpk

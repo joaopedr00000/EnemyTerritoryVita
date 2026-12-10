@@ -7,8 +7,8 @@ E="$ROOT/evidence"
 export HOME="$ROOT/home"
 export XDG_DATA_HOME="$HOME/.local/share" XDG_CONFIG_HOME="$HOME/.config" XDG_CACHE_HOME="$HOME/.cache"
 export LIBGL_ALWAYS_SOFTWARE=1 QT_X11_NO_MITSHM=1 SDL_AUDIODRIVER=dummy
-export MESA_GL_VERSION_OVERRIDE=4.6 MESA_GLSL_VERSION_OVERRIDE=460
 export GALLIUM_DRIVER=llvmpipe
+export LIBGL_DRIVERS_PATH=/usr/lib/x86_64-linux-gnu/dri __GLX_VENDOR_LIBRARY_NAME=mesa
 LVP="$(find /usr/share/vulkan/icd.d -name "lvp_icd*.json" -print -quit)"
 if [[ -n "$LVP" ]]; then export VK_ICD_FILENAMES="$LVP"; fi
 export DISPLAY=:98
@@ -28,18 +28,23 @@ cleanup() {
 }
 trap cleanup EXIT
 sleep 2
-glxinfo -B > "$E/glxinfo.txt"
+glxinfo -B | tee "$E/glxinfo.txt"
+vulkaninfo --summary > "$E/vulkaninfo.txt" 2>&1 || true
 cd "$ROOT/download"
-curl -fL --retry 3 https://github.com/Vita3K/Vita3K/releases/download/continuous/Vita3K-x86_64.AppImage -o Vita3K.AppImage
-sha256sum Vita3K.AppImage > "$E/emulator.sha256"
-chmod +x Vita3K.AppImage
-./Vita3K.AppImage --appimage-extract > "$E/extract.log"
-EMU="$ROOT/download/squashfs-root/AppRun"
+curl -fL --retry 3 https://github.com/Vita3K/Vita3K/releases/download/continuous/ubuntu-latest.zip -o native.zip
+sha256sum native.zip > "$E/emulator.sha256"
+unzip -qo native.zip -d native
+find native -maxdepth 3 -type f > "$E/native-layout.txt"
+EMU="$(find "$ROOT/download/native" -type f \( -name Vita3K -o -name vita3k \) -print -quit)"
+test -n "$EMU"
+chmod +x "$EMU"
+ldd "$EMU" | tee "$E/ldd.txt"
+
 "$EMU" --version > "$E/version.txt" 2>&1
 curl -fL --retry 3 'http://dmx01.psv.update.playstation.net/update/psv/image/2022_0209/rel_f2c7b12fe85496ec88a0391b514d6e3b/PSVUPDAT.PUP' -o PSVUPDAT.PUP
 echo '6ef6dc8da6db026f28647713e473486d770087a605c52a8d751bfca7478386cf  PSVUPDAT.PUP' | sha256sum -c -
 timeout 180 "$EMU" --firmware "$ROOT/download/PSVUPDAT.PUP" > "$E/firmware.log" 2>&1
-FS="$(find "$HOME" "$ROOT/download/squashfs-root" -type d -name vs0 -print -quit)"
+FS="$(find "$HOME" "$ROOT/download/native" -type d -name vs0 -print -quit)"
 test -n "$FS"
 FS="$(dirname "$FS")"
 printf '%s\n' "$FS" > "$E/vita-fs-path.txt"
