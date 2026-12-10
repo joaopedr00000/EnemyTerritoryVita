@@ -18,6 +18,9 @@ cleanup() {
   fi
   find "$HOME" "$ROOT/download" -type f -iname '*vita3k*.log' -exec cp {} "$E/" \; 2>/dev/null || true
   kill "$XVFB_PID" 2>/dev/null || true
+  for f in "$E/firmware.log" "$E/emulator-console.log" "$E/boot-b005.log" "$E/engine-b005.log" "$E/result.txt"; do
+    if [[ -f "$f" ]]; then echo "=== $(basename "$f") ==="; tail -100 "$f"; fi
+  done
 }
 trap cleanup EXIT
 sleep 2
@@ -29,7 +32,8 @@ chmod +x Vita3K.AppImage
 ./Vita3K.AppImage --appimage-extract > "$E/extract.log"
 EMU="$ROOT/download/squashfs-root/AppRun"
 "$EMU" --version > "$E/version.txt" 2>&1
-curl -fL --retry 3 'https://dmx01.psv.update.playstation.net/update/psv/image/2022_0209/rel_f2c7b12fe85496ec88a0391b514d6e3b/PSVUPDAT.PUP' -o PSVUPDAT.PUP
+curl -fL --retry 3 'http://dmx01.psv.update.playstation.net/update/psv/image/2022_0209/rel_f2c7b12fe85496ec88a0391b514d6e3b/PSVUPDAT.PUP' -o PSVUPDAT.PUP
+echo '6ef6dc8da6db026f28647713e473486d770087a605c52a8d751bfca7478386cf  PSVUPDAT.PUP' | sha256sum -c -
 timeout 180 "$EMU" --firmware "$ROOT/download/PSVUPDAT.PUP" > "$E/firmware.log" 2>&1
 FS="$(find "$HOME" "$ROOT/download/squashfs-root" -type d -name vs0 -print -quit)"
 test -n "$FS"
