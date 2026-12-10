@@ -220,3 +220,27 @@ change("qcommon/vm.c", "return currentVM->systemCall( args );", """#ifdef __PSP2
     }
 #endif
     return currentVM->systemCall( args );""")
+
+# O010 proved UI_S_REGISTERSOUND completed. The actual fault was the
+# subsequent UI_R_REGISTERSHADERNOMIP call, before returning to UI.
+change("client/cl_ui.c", "case UI_R_REGISTERSHADERNOMIP:\n\t\treturn re.RegisterShaderNoMip( VMA( 1 ) );", """case UI_R_REGISTERSHADERNOMIP: {
+        const char *name=VMA(1);
+        if (!name || !*name) {
+            Com_Printf("VITA: UI requested an empty shader\\n");
+            return 0;
+        }
+        Com_Printf("VITA: UI shader %s\\n",name);
+        int result=re.RegisterShaderNoMip(name);
+        Com_Printf("VITA: UI shader done %d\\n",result);
+        return result;
+    }""")
+change("renderer/tr_shader.c", "qhandle_t RE_RegisterShaderNoMip( const char *name ) {\n\tshader_t    *sh;", """qhandle_t RE_RegisterShaderNoMip( const char *name ) {
+    shader_t *sh;
+    if (!name || !*name) return 0;""")
+change("renderer/tr_shader.c", "if ( name[0] == 0 ) {", "if ( !name || name[0] == 0 ) {")
+# Menu allocation failures are errors, not successfully parsed null strings.
+change("game/bg_misc.c", "*( out ) = String_Alloc( token.string );\n\treturn qtrue;", "*( out ) = String_Alloc( token.string );\n\treturn *out != NULL;")
+# Correct arena bounds before alignment; handle an exhausted string arena
+# without dereferencing a null allocation.
+change("ui/ui_shared.c", "if ( allocPoint + size > MEM_POOL_SIZE ) {", "if ( size < 0 || size > MEM_POOL_SIZE - allocPoint || ((size + 15) & ~15) > MEM_POOL_SIZE - allocPoint ) {")
+change("ui/ui_shared.c", "str  = UI_Alloc( sizeof( stringDef_t ) );\n\t\tstr->next = NULL;", "str  = UI_Alloc( sizeof( stringDef_t ) );\n\t\tif (!str) return NULL;\n\t\tstr->next = NULL;")

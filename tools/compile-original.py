@@ -86,7 +86,7 @@ checked(["arm-vita-eabi-g++","-mcpu=cortex-a9","-mfpu=neon","-mfloat-abi=hard","
 checked(["arm-vita-eabi-size",elf])
 checked(["vita-elf-create",elf,out/"Original-ET.velf"])
 checked(["vita-make-fself","-s",out/"Original-ET.velf",out/"eboot.bin"])
-checked(["vita-mksfoex","-s","TITLE_ID=WFET00001","-s","APP_VER=00.10","-d","ATTRIBUTE2=12","Wolfenstein Enemy Territory",out/"param.sfo"])
+checked(["vita-mksfoex","-s","TITLE_ID=WFET00001","-s","APP_VER=00.11","-d","ATTRIBUTE2=12","Wolfenstein Enemy Territory",out/"param.sfo"])
 checked(["vita-pack-vpk","-s",out/"param.sfo","-b",out/"eboot.bin",out/"Original-ET.vpk"])
 checked(["unzip","-t",out/"Original-ET.vpk"])
 print("INTERNAL CANDIDATE ONLY: gameplay not yet validated.")
