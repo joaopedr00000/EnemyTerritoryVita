@@ -334,3 +334,68 @@ change("qcommon/common.c", "memset( buf, 0, size );\n\n#ifdef HUNK_DEBUG", """if
     memset( buf, 0, size );
 
 #ifdef HUNK_DEBUG""")
+
+# O015 exact ARM disassembly: low addresses 0x2e9c1c and 0x329c1c
+# are offsetof(backEndData_t,commands) and offsetof(...,commands.used).
+# The selected render buffer is NULL, not a failed shader-stage allocation.
+# Vita has no renderer worker: make the single command/scene buffer invariant
+# independent of r_smp changes and hunk resets.
+change("renderer/tr_init.c", "void R_Init( void ) {", """#ifdef __PSP2__
+static backEndData_t wetBackend __attribute__((aligned(32)));
+#endif
+void R_Init( void ) {""")
+change("renderer/tr_init.c", "\tbackEndData[0] = ri.Hunk_Alloc( sizeof( *backEndData[0] ) + sizeof( srfPoly_t ) * max_polys + sizeof( polyVert_t ) * max_polyverts, h_low );", """#ifdef __PSP2__
+    max_polys = MAX_POLYS;
+    max_polyverts = MAX_POLYVERTS;
+    memset(&wetBackend,0,sizeof(wetBackend));
+    backEndData[0] = &wetBackend;
+    backEndData[1] = &wetBackend;
+    tr.smpFrame = 0;
+    ri.Printf(PRINT_ALL,"VITA: single render buffer %p size %u\\n", (void*)&wetBackend,(unsigned)sizeof(wetBackend));
+#else
+    backEndData[0] = ri.Hunk_Alloc( sizeof( *backEndData[0] ) + sizeof( srfPoly_t ) * max_polys + sizeof( polyVert_t ) * max_polyverts, h_low );""")
+change("renderer/tr_init.c", "\t\tbackEndData[1] = NULL;\n\t}\n\tR_ToggleSmpFrame();", "\t\tbackEndData[1] = NULL;\n\t}\n#endif\n\tR_ToggleSmpFrame();")
+change("renderer/tr_scene.c", "void R_ToggleSmpFrame( void ) {\n\tif ( r_smp->integer ) {", """void R_ToggleSmpFrame( void ) {
+#ifdef __PSP2__
+    tr.smpFrame = 0;
+#else
+    if ( r_smp->integer ) {""")
+change("renderer/tr_scene.c", "\t\ttr.smpFrame = 0;\n\t}\n\n\tbackEndData[tr.smpFrame]->commands.used = 0;", """        tr.smpFrame = 0;
+    }
+#endif
+#ifdef __PSP2__
+    if (!backEndData[0]) ri.Error(ERR_FATAL,"VITA: render buffer lost at frame toggle");
+#endif
+    backEndData[tr.smpFrame]->commands.used = 0;""")
+change("renderer/tr_cmds.c", "glConfig.smpActive = qfalse;\n\tif ( r_smp->integer ) {", """glConfig.smpActive = qfalse;
+#ifdef __PSP2__
+    tr.smpFrame = 0;
+    return;
+#endif
+    if ( r_smp->integer ) {""")
+p=src/"renderer/tr_cmds.c"
+s=p.read_bytes()
+old=b"cmdList = &backEndData[tr.smpFrame]->commands;"
+if s.count(old)!=3: raise RuntimeError("Unexpected command buffer anchors")
+s=s.replace(old,b"""#ifdef __PSP2__
+    if (tr.smpFrame != 0 || !backEndData[0])
+        ri.Error(ERR_FATAL,"VITA: lost render buffer frame=%d ptr=%p",tr.smpFrame,(void*)backEndData[0]);
+#endif
+    cmdList = &backEndData[tr.smpFrame]->commands;""")
+p.write_bytes(s)
+# Only inspect queued commands, never stale bytes from the previous frame.
+change("renderer/tr_shader.c", "renderCommandList_t *cmdList = &backEndData[tr.smpFrame]->commands;\n\n\tif ( cmdList ) {", """renderCommandList_t *cmdList;
+    if (tr.smpFrame < 0 || tr.smpFrame >= SMP_FRAMES || !backEndData[tr.smpFrame]) return;
+    cmdList = &backEndData[tr.smpFrame]->commands;
+    if (cmdList->used < 0 || cmdList->used > MAX_RENDER_COMMANDS)
+        ri.Error(ERR_DROP,"Invalid render command size %d",cmdList->used);
+    if (cmdList->used > 0) {""")
+change("renderer/tr_shader.c", "const void *curCmd = cmdList->cmds;\n\n\t\twhile ( 1 ) {", """const void *curCmd = cmdList->cmds;
+        const byte *end = cmdList->cmds + cmdList->used;
+        while ((const byte *)curCmd + sizeof(int) <= end) {""")
+change("renderer/tr_shader.c", "const drawSurfsCommand_t *ds_cmd =  (const drawSurfsCommand_t *)curCmd;\n\n\t\t\t\tfor", """const drawSurfsCommand_t *ds_cmd = (const drawSurfsCommand_t *)curCmd;
+                if ((const byte *)curCmd + sizeof(*ds_cmd) > end ||
+                    ds_cmd->numDrawSurfs < 0 || ds_cmd->numDrawSurfs > MAX_DRAWSURFS ||
+                    (ds_cmd->numDrawSurfs && !ds_cmd->drawSurfs))
+                    ri.Error(ERR_DROP,"Invalid draw surface command");
+                for""")
