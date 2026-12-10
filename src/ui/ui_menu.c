@@ -802,7 +802,13 @@ itemDef_t *Menu_SetPrevCursorItem(menuDef_t *menu)
 
 		if (Item_SetFocus(menu->items[menu->cursorItem], DC->cursorx, DC->cursory))
 		{
-			Menu_HandleMouseMove(menu, menu->items[menu->cursorItem]->window.rect.x + 1, menu->items[menu->cursorItem]->window.rect.y + 1);
+			#ifdef __PSP2__
+            DC->cursorx = menu->items[menu->cursorItem]->window.rect.x + menu->items[menu->cursorItem]->window.rect.w / 2;
+            DC->cursory = menu->items[menu->cursorItem]->window.rect.y + menu->items[menu->cursorItem]->window.rect.h / 2;
+            Menu_HandleMouseMove(menu, DC->cursorx, DC->cursory);
+#else
+            Menu_HandleMouseMove(menu, menu->items[menu->cursorItem]->window.rect.x + 1, menu->items[menu->cursorItem]->window.rect.y + 1);
+#endif
 			return menu->items[menu->cursorItem];
 		}
 	}
@@ -852,7 +858,13 @@ itemDef_t *Menu_SetNextCursorItem(menuDef_t *menu)
 
 		if (Item_SetFocus(menu->items[menu->cursorItem], DC->cursorx, DC->cursory))
 		{
-			Menu_HandleMouseMove(menu, menu->items[menu->cursorItem]->window.rect.x + 1, menu->items[menu->cursorItem]->window.rect.y + 1);
+			#ifdef __PSP2__
+            DC->cursorx = menu->items[menu->cursorItem]->window.rect.x + menu->items[menu->cursorItem]->window.rect.w / 2;
+            DC->cursory = menu->items[menu->cursorItem]->window.rect.y + menu->items[menu->cursorItem]->window.rect.h / 2;
+            Menu_HandleMouseMove(menu, DC->cursorx, DC->cursory);
+#else
+            Menu_HandleMouseMove(menu, menu->items[menu->cursorItem]->window.rect.x + 1, menu->items[menu->cursorItem]->window.rect.y + 1);
+#endif
 			return menu->items[menu->cursorItem];
 		}
 	}

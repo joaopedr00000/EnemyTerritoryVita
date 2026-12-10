@@ -1226,6 +1226,10 @@ qboolean CL_NumPadEvent(int key)
  */
 void CL_KeyEvent(int key, qboolean down, unsigned time)
 {
+#ifdef __PSP2__
+    static int diagKeys;
+    if (down && diagKeys++ < 40) { extern void VitaBootLog(const char *); char msg[96]; Com_sprintf(msg,sizeof(msg),"CL_KeyEvent key=%d catcher=0x%x",key,cls.keyCatchers); VitaBootLog(msg); }
+#endif
 	char     *kb;
 	char     cmd[1024];
 	qboolean bypassMenu = qfalse;

@@ -29,6 +29,17 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "../sys/sys_local.h"
 
 static int hires_x, hires_y;
+static int cross_key = K_MOUSE1, circle_key = K_AUX2, touch_down;
+static int touch_min_x = 0, touch_max_x = 1919, touch_min_y = 0, touch_max_y = 1087;
+static unsigned int input_polls, button_changes, touch_polls;
+static int menu_mode;
+extern void VitaBootLog(const char *stage);
+static int IsMenu(void) { return (cls.keyCatchers & KEYCATCH_UI) && !(cls.keyCatchers & KEYCATCH_CONSOLE); }
+static int NormalizeTouch(int n, int lo, int hi) {
+    if (n < lo) n = lo;
+    if (n > hi) n = hi;
+    return (n-lo)*10000/(hi-lo);
+}
 /*
 ===============
 IN_Frame
@@ -37,6 +48,11 @@ IN_Frame
 uint32_t oldkeys, oldanalogs;
 void Key_Event(int key, int value, int time){
 	Com_QueueEvent(time, SE_KEY, key, value, 0, NULL);
+    if (value && button_changes < 40) {
+        char msg[96];
+        snprintf(msg,sizeof(msg),"input key=%d catcher=0x%x",key,cls.keyCatchers);
+        VitaBootLog(msg);
+    }
 }
 
 void Sys_SetKeys(uint32_t keys, int time){
@@ -56,10 +72,14 @@ void Sys_SetKeys(uint32_t keys, int time){
 		Key_Event(K_AUX4, (keys & SCE_CTRL_TRIANGLE) == SCE_CTRL_TRIANGLE, time);
 	if((keys & SCE_CTRL_SQUARE) != (oldkeys & SCE_CTRL_SQUARE))
 		Key_Event(K_AUX3, (keys & SCE_CTRL_SQUARE) == SCE_CTRL_SQUARE, time);
-	if((keys & SCE_CTRL_CIRCLE) != (oldkeys & SCE_CTRL_CIRCLE))
-		Key_Event(K_AUX2, (keys & SCE_CTRL_CIRCLE) == SCE_CTRL_CIRCLE, time);
-	if((keys & SCE_CTRL_CROSS) != (oldkeys & SCE_CTRL_CROSS))
-		Key_Event(K_MOUSE1, (keys & SCE_CTRL_CROSS) == SCE_CTRL_CROSS, time);
+	if ((keys & SCE_CTRL_CIRCLE) != (oldkeys & SCE_CTRL_CIRCLE)) {
+        if (keys & SCE_CTRL_CIRCLE) circle_key = menu_mode ? K_ESCAPE : K_AUX2;
+        Key_Event(circle_key, !!(keys & SCE_CTRL_CIRCLE), time);
+    }
+	if ((keys & SCE_CTRL_CROSS) != (oldkeys & SCE_CTRL_CROSS)) {
+        if (keys & SCE_CTRL_CROSS) cross_key = menu_mode ? K_ENTER : K_MOUSE1;
+        Key_Event(cross_key, !!(keys & SCE_CTRL_CROSS), time);
+    }
 	if((keys & SCE_CTRL_LTRIGGER) != (oldkeys & SCE_CTRL_LTRIGGER))
 		Key_Event(K_AUX5, (keys & SCE_CTRL_LTRIGGER) == SCE_CTRL_LTRIGGER, time);
 	if((keys & SCE_CTRL_RTRIGGER) != (oldkeys & SCE_CTRL_RTRIGGER))
@@ -104,21 +124,55 @@ qboolean IN_IsNumLockDown(void)
 
 void IN_Frame( void )
 {
-	SceCtrlData keys;
-	sceCtrlPeekBufferPositive(0, &keys, 1);
-	int time = Sys_Milliseconds();
-	if(keys.buttons != oldkeys)
-		Sys_SetKeys(keys.buttons, time);
-	oldkeys = keys.buttons;
+	SceCtrlData keys = {0};
+    int rc = sceCtrlPeekBufferPositive(0, &keys, 1);
+    int time = Sys_Milliseconds();
+    int old_menu = menu_mode;
+    menu_mode = IsMenu();
+    ++input_polls;
+    if (rc <= 0) {
+        if (input_polls == 1 || input_polls % 300 == 0) {
+            char msg[80]; snprintf(msg,sizeof(msg),"controller poll rc=%d",rc); VitaBootLog(msg);
+        }
+        keys.buttons = oldkeys;
+        keys.lx = keys.ly = keys.rx = keys.ry = 127;
+    } else if (keys.buttons != oldkeys) {
+        ++button_changes;
+        Sys_SetKeys(keys.buttons, time);
+        oldkeys = keys.buttons;
+    }
+    if (old_menu && !menu_mode && touch_down) {
+        Key_Event(K_MOUSE1, 0, time); touch_down = 0;
+    }
+    if (input_polls == 1 || input_polls % 300 == 0) {
+        char msg[160];
+        snprintf(msg,sizeof(msg),"input heartbeat polls=%u changes=%u touches=%u rc=%d catcher=0x%x",input_polls,button_changes,touch_polls,rc,cls.keyCatchers);
+        VitaBootLog(msg);
+    }
 	
 	// Emulating mouse with touch
-	SceTouchData touch;
-	sceTouchPeek(SCE_TOUCH_PORT_FRONT, &touch, 1);
-	if (touch.reportNum > 0){
-		if (old_x != -1) Com_QueueEvent(time, SE_MOUSE, (touch.report[0].x - old_x), (touch.report[0].y - old_y), 0, NULL);
-		old_x = touch.report[0].x;
-		old_y = touch.report[0].y;
-	}else old_x = -1;
+	SceTouchData touch = {0};
+    int trc = sceTouchPeek(SCE_TOUCH_PORT_FRONT, &touch, 1);
+    if (trc > 0) {
+        if (touch.reportNum > 0) {
+            int x = touch.report[0].x, y = touch.report[0].y;
+            if (menu_mode) {
+                // Normalized absolute UI coordinates, encoded as a reserved SE_MOUSE dx.
+                Com_QueueEvent(time, SE_MOUSE, -10000-NormalizeTouch(x,touch_min_x,touch_max_x), NormalizeTouch(y,touch_min_y,touch_max_y), 0, NULL);
+                if (!touch_down) {
+                    ++touch_polls;
+                    Key_Event(K_MOUSE1, 1, time);
+                    touch_down = 1;
+                }
+            } else if (old_x != -1) {
+                Com_QueueEvent(time, SE_MOUSE, x-old_x, y-old_y, 0, NULL);
+            }
+            old_x = x; old_y = y;
+        } else {
+            if (touch_down) Key_Event(K_MOUSE1, 0, time);
+            touch_down = 0; old_x = -1;
+        }
+    }
 	
 	// Emulating mouse with right analog
 	int right_x = (keys.rx - 127) * 256;
@@ -161,8 +215,14 @@ IN_Init
 */
 void IN_Init()
 {
-	sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
-	sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
+	int padrc = sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
+    int touchrc = sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
+    SceTouchPanelInfo panel;
+    if (sceTouchGetPanelInfo(SCE_TOUCH_PORT_FRONT,&panel) >= 0 && panel.maxAaX > panel.minAaX && panel.maxAaY > panel.minAaY) {
+        touch_min_x=panel.minAaX; touch_max_x=panel.maxAaX;
+        touch_min_y=panel.minAaY; touch_max_y=panel.maxAaY;
+    }
+    char msg[160]; snprintf(msg,sizeof(msg),"input init pad=%d touch=%d area=%d,%d..%d,%d",padrc,touchrc,touch_min_x,touch_min_y,touch_max_x,touch_max_y); VitaBootLog(msg);
 }
 
 /*

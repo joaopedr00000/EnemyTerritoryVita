@@ -238,7 +238,7 @@ void VitaLogWrite(const char *path, const char *msg)
 void VitaBootLog(const char *stage);
 void Sys_Print( const char *msg )
 {
-	VitaLogWrite("ux0:/data/ETLegacy/engine-b008.log", msg);
+	VitaLogWrite("ux0:/data/ETLegacy/engine-b009.log", msg);
 	CON_Print( msg );
 }
 
@@ -555,8 +555,8 @@ main
 void VitaBootLog(const char *stage)
 {
     char msg[1200];
-    snprintf(msg, sizeof(msg), "B008: %s\n", stage);
-    VitaLogWrite("ux0:/data/ETLegacy/boot-b008.log", msg);
+    snprintf(msg, sizeof(msg), "B009: %s\n", stage);
+    VitaLogWrite("ux0:/data/ETLegacy/boot-b009.log", msg);
 }
 
 int wolfet_main(SceSize argc, void *argv)
@@ -582,14 +582,15 @@ int wolfet_main(SceSize argc, void *argv)
 	VitaBootLog("network initialized");
 
 	VitaBootLog("entering frame loop");
-	int firstFrame = 1;
+	unsigned int frames = 0;
 	while( 1 )
 	{
 		// Prevent screen power-off
 		sceKernelPowerTick(0);
 		
 		Com_Frame( );
-		if (firstFrame) { VitaBootLog("first frame returned"); firstFrame = 0; }
+		if (++frames == 1) VitaBootLog("first frame returned");
+        if (frames % 300 == 0) { char msg[96]; snprintf(msg,sizeof(msg),"frame heartbeat frames=%u ms=%d",frames,Sys_Milliseconds()); VitaBootLog(msg); }
 	}
 
 	return 0;
@@ -599,11 +600,11 @@ extern void IN_Init();
 
 int main(int argc, char **argv) {
 	sceIoMkdir("ux0:data/ETLegacy", 0777);
-	sceIoRemove("ux0:/data/ETLegacy/boot-b008-prev.log");
-    sceIoRename("ux0:/data/ETLegacy/boot-b008.log", "ux0:/data/ETLegacy/boot-b008-prev.log");
-    sceIoRemove("ux0:/data/ETLegacy/engine-b008-prev.log");
-    sceIoRename("ux0:/data/ETLegacy/engine-b008.log", "ux0:/data/ETLegacy/engine-b008-prev.log");
-    VitaLogWrite("ux0:/data/ETLegacy/engine-b008.log", "B008: new session\n");
+	sceIoRemove("ux0:/data/ETLegacy/boot-b009-prev.log");
+    sceIoRename("ux0:/data/ETLegacy/boot-b009.log", "ux0:/data/ETLegacy/boot-b009-prev.log");
+    sceIoRemove("ux0:/data/ETLegacy/engine-b009-prev.log");
+    sceIoRename("ux0:/data/ETLegacy/engine-b009.log", "ux0:/data/ETLegacy/engine-b009-prev.log");
+    VitaLogWrite("ux0:/data/ETLegacy/engine-b009.log", "B009: new session\n");
 	VitaBootLog("application started (UI-only static VM, 128 MiB heap)");
     {
         const char *files[] = {"app0:/legacyvita/pak3_vita.pk3"};

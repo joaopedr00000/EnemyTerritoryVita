@@ -23,7 +23,7 @@ cleanup() {
   fi
   find "$HOME" "$ROOT/download" -type f -iname '*vita3k*.log' -exec cp {} "$E/" \; 2>/dev/null || true
   kill "$XVFB_PID" 2>/dev/null || true
-  for f in "$E/firmware.log" "$E/emulator-glx.log" "$E/emulator-console.log" "$E/boot-b008.log" "$E/engine-b008.log" "$E/result.txt"; do
+  for f in "$E/firmware.log" "$E/emulator-glx.log" "$E/emulator-console.log" "$E/boot-b009.log" "$E/engine-b009.log" "$E/result.txt"; do
     if [[ -f "$f" ]]; then echo "=== $(basename "$f") ==="; tail -100 "$f"; fi
   done
 }
@@ -92,7 +92,7 @@ if ! kill -0 "$EMU_PID" 2>/dev/null; then
   SDL_VIDEO_X11_FORCE_EGL=1 "$EMU" --frontend sdl -r WETLEGACY -B OpenGL -l 1 > "$E/emulator-console.log" 2>&1 &
   EMU_PID=$!
 fi
-BOOT="$FS/ux0/data/ETLegacy/boot-b008.log"
+BOOT="$FS/ux0/data/ETLegacy/boot-b009.log"
 for sec in $(seq 1 150); do
   if (( sec % 15 == 0 )); then
     import -window root "$E/screen-$sec.png" || true
@@ -106,6 +106,9 @@ for sec in $(seq 1 150); do
     sleep 20
     kill -0 "$EMU_PID"
     import -window root "$E/menu-candidate.png"
+    xdotool key Down; sleep 1; xdotool key Up; sleep 1
+    import -window root "$E/menu-after-input.png"
+    if grep -q "CL_KeyEvent key=" "$BOOT"; then echo "Input events reached engine" | tee "$E/input-result.txt"; else echo "No keyboard-mapped controller event observed; hardware input unverified" | tee "$E/input-result.txt"; fi
     echo 'UI initialization and 20-second survival passed; screenshot must be reviewed for actual menu visibility.' | tee "$E/result.txt"
     exit 0
   fi

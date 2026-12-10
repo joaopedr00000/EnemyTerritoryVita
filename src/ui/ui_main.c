@@ -8280,6 +8280,14 @@ void UI_KeyEvent(int key, qboolean down)
  */
 void UI_MouseEvent(int dx, int dy)
 {
+#ifdef __PSP2__
+    if (dx <= -10000 && dx >= -20000 && dy >= 0 && dy <= 10000) {
+        uiInfo.uiDC.cursorx = (int)(Cui_WideX(SCREEN_WIDTH) * (-10000-dx) / 10000.0f);
+        uiInfo.uiDC.cursory = SCREEN_HEIGHT * dy / 10000;
+        if (Menu_Count() > 0) Display_MouseMove(NULL,uiInfo.uiDC.cursorx,uiInfo.uiDC.cursory);
+        return;
+    }
+#endif
 	// update mouse screen position
 	uiInfo.uiDC.cursorx += dx;
 	if (uiInfo.uiDC.cursorx < 0)

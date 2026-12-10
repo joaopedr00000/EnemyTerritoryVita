@@ -819,6 +819,12 @@ void CL_KeyMove(usercmd_t *cmd)
  */
 void CL_MouseEvent(int dx, int dy, int time)
 {
+#ifdef __PSP2__
+    if (dx <= -10000 && dx >= -20000 && dy >= 0 && dy <= 10000) {
+        if ((cls.keyCatchers & KEYCATCH_UI) && uivm) VM_Call(uivm, UI_MOUSE_EVENT, dx, dy);
+        return;
+    }
+#endif
 	if (cls.keyCatchers & KEYCATCH_UI)
 	{
 		// if we just want to pass it along to game

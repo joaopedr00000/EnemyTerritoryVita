@@ -1,4 +1,4 @@
-name: Vita B008
+name: Vita B009
 on:
   workflow_dispatch:
   push:
@@ -63,15 +63,15 @@ jobs:
             -a out/modules/cgame.mp.arm.suprx=modules/cgame.mp.arm.suprx \
             -a out/modules/qagame.mp.arm.suprx=modules/qagame.mp.arm.suprx \
             -a out/legacyvita/pak3_vita.pk3=legacyvita/pak3_vita.pk3 \
-            out/EnemyTerritoryVita-B008.vpk
+            out/EnemyTerritoryVita-B009.vpk
           for entry in eboot.bin legacyvita/pak3_vita.pk3 modules/cgame.mp.arm.suprx modules/qagame.mp.arm.suprx; do
-            unzip -p out/EnemyTerritoryVita-B008.vpk "$entry" > out/verify.bin
+            unzip -p out/EnemyTerritoryVita-B009.vpk "$entry" > out/verify.bin
             test -s out/verify.bin
           done
           rm out/verify.bin
-          test -s out/EnemyTerritoryVita-B008.vpk
-          unzip -t out/EnemyTerritoryVita-B008.vpk
-          printf '%s\n' 'Install the VPK over B007. UI VM is built in; gameplay VMs load on demand and remain experimental. This is a menu-only diagnostic build; gameplay has not been validated. Keep existing saves. Add original pak0.pk3, pak1.pk3, pak2.pk3 into ux0:data/ETLegacy/etmain/. Runtime shader compiler libshacccg.suprx is required. Experimental; not validated on hardware.' > out/INSTALL.txt
+          test -s out/EnemyTerritoryVita-B009.vpk
+          unzip -t out/EnemyTerritoryVita-B009.vpk
+          printf '%s\n' 'Install the VPK over B008. UI VM is built in; gameplay VMs load on demand and remain experimental. This is a menu-only diagnostic build; gameplay has not been validated. Keep existing saves. Add original pak0.pk3, pak1.pk3, pak2.pk3 into ux0:data/ETLegacy/etmain/. Runtime shader compiler libshacccg.suprx is required. Experimental; not validated on hardware.' > out/INSTALL.txt
           git rev-parse HEAD > out/commit.txt
           mkdir -p out/symbols
           cp vitaET.elf.unstripped.elf out/symbols/
@@ -81,21 +81,21 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: EnemyTerritoryVita-B008
+          name: EnemyTerritoryVita-B009
           path: |
-            out/EnemyTerritoryVita-B008.vpk
+            out/EnemyTerritoryVita-B009.vpk
             out/INSTALL.txt
             out/commit.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: B008-debug-symbols
+          name: B009-debug-symbols
           path: out/symbols/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: B008-build-logs
+          name: B009-build-logs
           path: out/logs/
           if-no-files-found: warn
