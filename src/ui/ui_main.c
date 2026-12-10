@@ -8064,6 +8064,10 @@ void UI_Init(int legacyClient, int clientVersion)
 	Com_Printf(S_COLOR_MDGREY "Initializing Legacy ui " S_COLOR_GREEN ETLEGACY_VERSION "\n");
 
 	UI_RegisterCvars();
+#ifdef __PSP2__
+    extern void VitaBootLog(const char *);
+    VitaBootLog("UI cvars registered");
+#endif
 	UI_InitMemory();
 	trap_PC_RemoveAllGlobalDefines();
 
@@ -8172,10 +8176,16 @@ void UI_Init(int legacyClient, int clientVersion)
 	Init_Display(&uiInfo.uiDC);
 
 	String_Init();
+#ifdef __PSP2__
+    VitaBootLog("UI strings initialized");
+#endif
 
 	uiInfo.uiDC.whiteShader = trap_R_RegisterShaderNoMip("white");
 
 	AssetCache();
+#ifdef __PSP2__
+    VitaBootLog("UI common assets initialized");
+#endif
 
 	uiInfo.passwordFilter           = trap_R_RegisterShaderNoMip("ui/assets/filter_pass.tga");
 	uiInfo.friendlyFireFilter       = trap_R_RegisterShaderNoMip("ui/assets/filter_ff.tga");
@@ -8199,18 +8209,30 @@ void UI_Init(int legacyClient, int clientVersion)
 	uiInfo.modFilter_unknown = trap_R_RegisterShaderNoMip("ui/assets/mod_unknown.tga");
 
 	uiInfo.campaignMap = trap_R_RegisterShaderNoMip("gfx/loading/camp_map.tga");
+#ifdef __PSP2__
+    VitaBootLog("UI campaign image registered");
+#endif
 
 	uiInfo.teamCount      = 0;
 	uiInfo.characterCount = 0;
 	uiInfo.aliasCount     = 0;
 
 	UI_ParseGameInfo("gameinfo.txt");
+#ifdef __PSP2__
+    VitaBootLog("UI gameinfo parsed");
+#endif
 
 	UI_LoadMenus("ui/menus.txt", qfalse);
+#ifdef __PSP2__
+    VitaBootLog("UI menus parsed");
+#endif
 
 	Menus_CloseAll();
 
 	trap_LAN_LoadCachedServers();
+#ifdef __PSP2__
+    VitaBootLog("UI cached servers loaded");
+#endif
 
 	// sets defaults for ui temp cvars
 	// bounds check array index, although I'm pretty sure this stuff isn't used anymore...

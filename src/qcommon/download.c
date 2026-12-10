@@ -386,8 +386,25 @@ void Com_WWWDownload(void)
 			// for an auto-update in disconnected mode, we'll be spawning the setup in CL_DownloadsComplete
 			if (!autoupdate.updateStarted && !dld.noReconnect)
 			{
+#if defined(__PSP2__) && !defined(DEDICATED)
+                /* The current file is committed. The old server may have
+                 * disconnected us already, or the HTTP transfer may have
+                 * beaten its disconnect packet. In either case discard the
+                 * old queue and let a fresh gamestate enumerate missing PK3s.
+                 * Do not send the next download command on the stale channel. */
+                if (cls.state >= CA_CONNECTED)
+                    CL_Disconnect(qfalse);
+                dld.bWWWDlDisconnected = qfalse;
+                Com_ClearDownload();
+                Com_ClearStaticDownload();
+                Cvar_Set("ui_dl_running", "0");
+                Com_Printf("Vita: detached download completed; reconnecting for remaining packages\n");
+                Cbuf_ExecuteText(EXEC_APPEND, "reconnect\n");
+                return;
+#else
 				// reconnect to the server, which might send us to a new disconnected download
 				Cbuf_ExecuteText(EXEC_APPEND, "reconnect\n");
+#endif
 			}
 		}
 		else

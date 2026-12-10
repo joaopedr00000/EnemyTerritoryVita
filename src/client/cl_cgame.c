@@ -1162,7 +1162,17 @@ void CL_InitCGame(void)
 	Com_sprintf(cl.mapname, sizeof(cl.mapname), "maps/%s.bsp", mapname);
 
 	// load the dll
+#ifdef __PSP2__
+    extern void VitaBootLog(const char *);
+    extern void VitaMemoryLog(const char *);
+    VitaBootLog("before VM_Create CGAME");
+    VitaMemoryLog("before CGAME");
+#endif
 	cgvm = VM_Create("cgame", qtrue, CL_CgameSystemCalls, VMI_NATIVE);
+#ifdef __PSP2__
+    VitaBootLog(cgvm ? "CGAME VM created" : "CGAME VM failed");
+    VitaMemoryLog("after CGAME");
+#endif
 	if (!cgvm)
 	{
 		Com_Error(ERR_DROP, "VM_Create on cgame failed");

@@ -680,8 +680,25 @@ void CL_Disconnect(qboolean showMainMenu)
 	// not connected to a pure server anymore
 	cl_connectedToPureServer = qfalse;
 
+#ifdef __PSP2__
+    /* The HTTP download is independent of the server channel. Leave the
+     * already initialized UI alive; do not parse the remote mod's menus
+     * while the download owns the connection screen. */
+    if (cls.download.bWWWDlDisconnected) {
+        cls.state = CA_DISCONNECTED;
+        Cvar_Set("ui_connecting", "1");
+        Cvar_Set("ui_dl_running", "1");
+        Com_Printf("Vita: preserving UI during detached HTTP download\n");
+        return;
+    }
+#endif
 	// don't try a restart if uivm is NULL, as we might be in the middle of a restart already
-	if (uivm && cls.state > CA_DISCONNECTED)
+	if (uivm && (cls.state > CA_DISCONNECTED
+#ifdef __PSP2__
+        || (showMainMenu && !com_sv_running->integer &&
+            Q_stricmp(Cvar_VariableString("fs_game"), DEFAULT_MODGAME))
+#endif
+        ))
 	{
 		// restart the UI	
 		cls.state = CA_DISCONNECTED;
@@ -701,6 +718,7 @@ void CL_Disconnect(qboolean showMainMenu)
 #endif
 		// init the UI
 		CL_InitUI();
+		cls.uiStarted = qtrue;
 	}
 	else	
 	{	
@@ -866,6 +884,9 @@ static void CL_Reconnect_f(void)
 static void CL_Connect_f(void)
 {
 	char         *server;
+#ifdef __PSP2__
+    char stableServer[MAX_STRING_CHARS];
+#endif
 	const char   *ip_port;
 	int          argc   = Cmd_Argc();
 	netadrtype_t family = NA_UNSPEC;
@@ -928,6 +949,11 @@ static void CL_Connect_f(void)
 		}
 	}
 
+#ifdef __PSP2__
+    /* Filesystem restart can tokenize commands and invalidate Cmd_Argv. */
+    Q_strncpyz(stableServer, server, sizeof(stableServer));
+    server = stableServer;
+#endif
 	S_StopAllSounds();
 
 	FS_ClearPureServerPacks();
@@ -953,6 +979,11 @@ static void CL_Connect_f(void)
 
 	CL_Disconnect(qtrue);
 	Con_Close();
+#ifdef __PSP2__
+    Cvar_Set("r_uiFullScreen", "0");
+    Cvar_Set("ui_connecting", "1");
+    Cvar_Set("ui_dl_running", "0");
+#endif
 
 	Q_strncpyz(cls.servername, server, sizeof(cls.servername));
 
