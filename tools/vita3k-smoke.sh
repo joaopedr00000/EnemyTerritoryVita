@@ -22,7 +22,7 @@ cleanup() {
   fi
   find "$HOME" "$ROOT/download" -type f -iname '*vita3k*.log' -exec cp {} "$E/" \; 2>/dev/null || true
   kill "$XVFB_PID" 2>/dev/null || true
-  for f in "$E/firmware.log" "$E/emulator-console.log" "$E/boot-b005.log" "$E/engine-b005.log" "$E/result.txt"; do
+  for f in "$E/firmware.log" "$E/emulator-glx.log" "$E/emulator-console.log" "$E/boot-b005.log" "$E/engine-b005.log" "$E/result.txt"; do
     if [[ -f "$f" ]]; then echo "=== $(basename "$f") ==="; tail -100 "$f"; fi
   done
 }
@@ -65,8 +65,14 @@ for pak in pak0.pk3 pak1.pk3 pak2.pk3; do
   cp "$src" "$FS/ux0/data/ETLegacy/etmain/$pak"
 done
 # Launch installed application, without changing its executable or bypassing checks.
-"$EMU" --frontend sdl -r WETLEGACY -B Vulkan -l 1 > "$E/emulator-console.log" 2>&1 &
+"$EMU" --frontend sdl -r WETLEGACY -B OpenGL -l 1 > "$E/emulator-console.log" 2>&1 &
 EMU_PID=$!
+sleep 4
+if ! kill -0 "$EMU_PID" 2>/dev/null; then
+  mv "$E/emulator-console.log" "$E/emulator-glx.log"
+  SDL_VIDEO_X11_FORCE_EGL=1 "$EMU" --frontend sdl -r WETLEGACY -B OpenGL -l 1 > "$E/emulator-console.log" 2>&1 &
+  EMU_PID=$!
+fi
 BOOT="$FS/ux0/data/ETLegacy/boot-b005.log"
 for sec in $(seq 1 150); do
   if (( sec % 15 == 0 )); then
