@@ -1,4 +1,4 @@
-name: Original ET O005 ARM compile
+name: Original ET O006 ARM compile
 on:
   push:
     branches: [original-et]
@@ -43,4 +43,32 @@ jobs:
         with:
           name: O005-original-compile-diagnostics
           path: out/logs/
+          if-no-files-found: warn
+
+  gameplay:
+    needs: original-arm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Original-ET-internal-candidate
+          path: lab/input
+      - name: Run actual original ET local match
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD:/work" -w /work archlinux:latest bash -lc 'pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth xorg-xdpyinfo xdotool imagemagick mesa-utils mesa vulkan-swrast vulkan-tools qt6-base qt6-multimedia qt6-svg ffmpeg sdl3 unzip curl openssl && bash tools/vita3k-original.sh gameplay lab/input/Original-ET.vpk'
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: Original-ET-gameplay-validated
+          path: lab/input/Original-ET.vpk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Original-ET-Vita3K-evidence
+          path: lab/evidence/
           if-no-files-found: warn
