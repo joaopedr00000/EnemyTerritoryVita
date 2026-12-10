@@ -239,7 +239,7 @@ void VitaLogWrite(const char *path, const char *msg)
 void VitaBootLog(const char *stage);
 void Sys_Print( const char *msg )
 {
-	VitaLogWrite("ux0:/data/ETLegacy/engine-b015.log", msg);
+	VitaLogWrite("ux0:/data/ETLegacy/engine-b016.log", msg);
 	CON_Print( msg );
 }
 
@@ -556,8 +556,8 @@ main
 void VitaBootLog(const char *stage)
 {
     char msg[1200];
-    snprintf(msg, sizeof(msg), "B015: %s\n", stage);
-    VitaLogWrite("ux0:/data/ETLegacy/boot-b015.log", msg);
+    snprintf(msg, sizeof(msg), "B016: %s\n", stage);
+    VitaLogWrite("ux0:/data/ETLegacy/boot-b016.log", msg);
 }
 
 /* Same independent memory-pool query used by CelestiaVita. The figures
@@ -603,6 +603,15 @@ int wolfet_main(SceSize argc, void *argv)
 	NET_Init( );
 	VitaBootLog("network initialized");
 
+    /* Opt-in laboratory fixture: same binary and normal engine commands.
+     * No test file is packaged or installed on the user's console. */
+    SceUID lab = sceIoOpen("ux0:data/ETLegacy/vita3k-match.test", SCE_O_RDONLY, 0);
+    if (lab >= 0) {
+        sceIoClose(lab);
+        sceIoRemove("ux0:data/ETLegacy/vita3k-match.test");
+        VitaBootLog("LAB: local battery match requested");
+        Cbuf_AddText("set g_gametype 2\nset g_warmup 0\nset g_doWarmup 0\nset g_teamForceBalance 0\nset sv_maxclients 4\nset activeAction \"team b 1 0 0\"\nmap battery\n");
+    }
 	VitaBootLog("entering frame loop");
 	unsigned int frames = 0;
 	while( 1 )
@@ -625,7 +634,7 @@ int main(int argc, char **argv) {
 	sceIoMkdir("ux0:data/ETLegacy", 0777);
     extern void VitaCleanupStartup(void);
     VitaCleanupStartup();
-    VitaLogWrite("ux0:/data/ETLegacy/engine-b015.log", "B015: new session\n");
+    VitaLogWrite("ux0:/data/ETLegacy/engine-b016.log", "B016: new session\n");
 	VitaBootLog("application started (UI-only static VM, 160 MiB heap, extended memory requested)");
     extern void VitaCleanupReport(void);
     VitaCleanupReport();

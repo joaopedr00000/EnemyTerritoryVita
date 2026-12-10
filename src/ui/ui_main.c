@@ -1199,8 +1199,7 @@ qboolean UI_ParseMenu(const char *menuFile)
 
 	Com_DPrintf("Parsing menu file: %s\n", menuFile);
 #ifdef __PSP2__
-    { uiClientState_t state; trap_GetClientState(&state);
-      if (state.connState == CA_LOADING) { extern void VitaBootLog(const char *); VitaBootLog(menuFile); } }
+    { extern void VitaBootLog(const char *); VitaBootLog(menuFile); }
 #endif
 
 	handle = trap_PC_LoadSource(menuFile);
@@ -1312,7 +1311,13 @@ void UI_LoadMenus(const char *menuFile, qboolean reset)
 	trap_PC_AddGlobalDefine(va("__WINDOW_WIDTH %f", (uiInfo.uiDC.glconfig.windowAspect / RATIO43) * 640));
 	trap_PC_AddGlobalDefine("__WINDOW_HEIGHT 480");
 
+#ifdef __PSP2__
+    { extern void VitaBootLog(const char *); VitaBootLog("UI root menu source opening"); }
+#endif
 	handle = trap_PC_LoadSource(menuFile);
+#ifdef __PSP2__
+    { extern void VitaBootLog(const char *); VitaBootLog(handle ? "UI root menu opened" : "UI root menu missing"); }
+#endif
 	if (!handle)
 	{
 		trap_Error(va(S_COLOR_YELLOW "menu file not found: %s, using default\n", menuFile));

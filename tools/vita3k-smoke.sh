@@ -23,7 +23,7 @@ cleanup() {
   fi
   find "$HOME" "$ROOT/download" -type f -iname '*vita3k*.log' -exec cp {} "$E/" \; 2>/dev/null || true
   kill "$XVFB_PID" 2>/dev/null || true
-  for f in "$E/firmware.log" "$E/emulator-glx.log" "$E/emulator-console.log" "$E/boot-b015.log" "$E/engine-b015.log" "$E/result.txt"; do
+  for f in "$E/firmware.log" "$E/emulator-glx.log" "$E/emulator-console.log" "$E/boot-b016.log" "$E/engine-b016.log" "$E/result.txt"; do
     if [[ -f "$f" ]]; then echo "=== $(basename "$f") ==="; tail -100 "$f"; fi
   done
 }
@@ -85,13 +85,16 @@ if [[ "${ET_LAB_PROFILE:-0}" == 1 ]]; then
 fi
 DATA="$FS/ux0/data/ETLegacy"
 printf 'old build\n' > "$DATA/boot-b001.log"
-printf 'previous boot\n' > "$DATA/boot-b014.log"
-printf 'previous engine\n' > "$DATA/engine-b014.log"
+printf 'previous boot\n' > "$DATA/boot-b015.log"
+printf 'previous engine\n' > "$DATA/engine-b015.log"
 printf 'obsolete UI\n' > "$DATA/etmain/ui.mp.arm.suprx"
 printf 'keep custom log\n' > "$DATA/custom.log"
 mkdir -p "$DATA/jaymod"
 printf 'keep download\n' > "$DATA/jaymod/test.pk3"
 sha256sum "$DATA/etmain/pak0.pk3" "$DATA/etmain/pak1.pk3" "$DATA/etmain/pak2.pk3" "$DATA/custom.log" "$DATA/jaymod/test.pk3" > "$E/protected-files.sha256"
+# One-shot local match via normal engine commands in the exact candidate VPK.
+touch "$DATA/vita3k-match.test"
+sha256sum "$VPK" > "$E/candidate.sha256"
 # Launch installed application, without changing its executable or bypassing checks.
 "$EMU" --frontend sdl -r WETLEGACY -B OpenGL -l 1 > "$E/emulator-console.log" 2>&1 &
 EMU_PID=$!
@@ -101,33 +104,38 @@ if ! kill -0 "$EMU_PID" 2>/dev/null; then
   SDL_VIDEO_X11_FORCE_EGL=1 "$EMU" --frontend sdl -r WETLEGACY -B OpenGL -l 1 > "$E/emulator-console.log" 2>&1 &
   EMU_PID=$!
 fi
-BOOT="$FS/ux0/data/ETLegacy/boot-b015.log"
-for sec in $(seq 1 150); do
-  if (( sec % 15 == 0 )); then
+BOOT="$FS/ux0/data/ETLegacy/boot-b016.log"
+for sec in $(seq 1 420); do
+  if (( sec % 30 == 0 )); then
     import -window root "$E/screen-$sec.png" || true
   fi
   if ! kill -0 "$EMU_PID" 2>/dev/null; then
-    echo "FAIL: emulator exited before menu verification" | tee "$E/result.txt"
+    echo "FAIL: emulator exited before gameplay verification" | tee "$E/result.txt"
     exit 1
   fi
-  if [[ -f "$BOOT" ]] && grep -q 'UI_INIT_OK' "$BOOT" && grep -q 'engine initialized' "$BOOT"; then
+  if [[ -f "$BOOT" ]] && grep -q 'CG_INIT returned' "$BOOT" &&
+     grep -q 'LAB: local battery match requested' "$BOOT" &&
+     [[ "$(grep -c 'GAMEPLAY: spawned player, advancing snapshots and active draws for 10 seconds' "$BOOT" || true)" -ge 2 ]]; then
     grep -q 'cleanup complete' "$BOOT"
     test ! -e "$DATA/boot-b001.log"
     test ! -e "$DATA/etmain/ui.mp.arm.suprx"
-    grep -qx 'previous boot' "$DATA/boot-b015-prev.log"
-    grep -qx 'previous engine' "$DATA/engine-b015-prev.log"
+    grep -qx 'previous boot' "$DATA/boot-b016-prev.log"
+    grep -qx 'previous engine' "$DATA/engine-b016-prev.log"
     sha256sum -c "$E/protected-files.sha256" | tee "$E/cleanup-result.txt"
-    # Check that process continues to run after UI initialization.
-    sleep 20
+    import -window root "$E/gameplay-first.png"
+    sleep 10
     kill -0 "$EMU_PID"
-    import -window root "$E/menu-candidate.png"
-    xdotool key Down; sleep 1; xdotool key Up; sleep 1
-    import -window root "$E/menu-after-input.png"
-    if grep -q "CL_KeyEvent key=" "$BOOT"; then echo "Input events reached engine" | tee "$E/input-result.txt"; else echo "No keyboard-mapped controller event observed; hardware input unverified" | tee "$E/input-result.txt"; fi
-    echo 'UI initialization and 20-second survival passed; screenshot must be reviewed for actual menu visibility.' | tee "$E/result.txt"
+    import -window root "$E/gameplay-second.png"
+    [[ "$(grep -c 'GAMEPLAY: spawned player, advancing snapshots and active draws for 10 seconds' "$BOOT" || true)" -ge 3 ]]
+    # Detect a blank/uniform framebuffer; screenshots also require human review.
+    for shot in "$E/gameplay-first.png" "$E/gameplay-second.png"; do
+      colors="$(magick "$shot" -resize 320x200 -format '%k' info:)"
+      test "$colors" -gt 100
+    done
+    echo 'PASS: local battery map, spawned player, advancing snapshots and completed active draws for 30 seconds; screenshot review required before delivery.' | tee "$E/result.txt"
     exit 0
   fi
   sleep 1
 done
-echo "FAIL: UI initialization not completed within test window" | tee "$E/result.txt"
+echo "FAIL: local match not validated within test window" | tee "$E/result.txt"
 exit 1

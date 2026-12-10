@@ -1184,6 +1184,9 @@ void CL_InitCGame(void)
 	// otherwise server commands sent just before a gamestate are dropped
 	// bani - added clc.demoplaying, since some mods need this at init time, and drawactiveframe is too late for them
 	VM_Call(cgvm, CG_INIT, clc.serverMessageSequence, clc.lastExecutedServerCommand, clc.clientNum, clc.demoplaying, qtrue, (clc.demoplaying ? &dpi : 0), ETLEGACY_VERSION_INT);
+#ifdef __PSP2__
+    VitaBootLog("CG_INIT returned");
+#endif
 
 	// reset any CVAR_CHEAT cvars registered by cgame
 	if (!clc.demoplaying && !cl_connectedToCheatServer)
@@ -1235,8 +1238,25 @@ qboolean CL_GameCommand(void)
  */
 void CL_CGameRendering()
 {
-	VM_Call(cgvm, CG_DRAW_ACTIVE_FRAME, cl.serverTime, 0, clc.demoplaying);
-	VM_Debug(0);
+    VM_Call(cgvm, CG_DRAW_ACTIVE_FRAME, cl.serverTime, 0, clc.demoplaying);
+#ifdef __PSP2__
+    /* Count only completed live gameplay draws with valid, advancing snapshots
+     * and a spawned player, never the menu, loading screen or spectator. */
+    { static int start = -1, last = -1, count = 0;
+      if (cls.state == CA_ACTIVE && cl.snap.valid && !clc.demoplaying &&
+          cl.snap.ps.pm_type == PM_NORMAL && cl.snap.ps.stats[STAT_HEALTH] > 0) {
+          if (start < 0 || cl.snap.serverTime < last) { start = cl.snap.serverTime; count = 0; }
+          if (cl.snap.serverTime > last) ++count;
+          last = cl.snap.serverTime;
+          if (count >= 20 && last - start >= 10000) {
+              extern void VitaBootLog(const char *);
+              VitaBootLog("GAMEPLAY: spawned player, advancing snapshots and active draws for 10 seconds");
+              start = last; count = 0;
+          }
+      } else { start = -1; last = -1; count = 0; }
+    }
+#endif
+    VM_Debug(0);
 }
 
 #define RESET_TIME  500

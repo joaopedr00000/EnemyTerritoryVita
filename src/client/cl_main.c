@@ -857,7 +857,22 @@ static void CL_ForwardToServer_f(void)
  */
 void CL_Disconnect_f(void)
 {
-	SCR_StopCinematic();
+    SCR_StopCinematic();
+#ifdef __PSP2__
+    /* User cancellation must not use the detached-download preservation path
+     * or the generic error handler that tears down the renderer. */
+    if (cls.download.bWWWDlDisconnected || cls.download.bWWWDl) {
+        extern void VitaBootLog(const char *);
+        VitaBootLog("user cancelled HTTP download");
+        DL_Shutdown();
+        cls.download.bWWWDlDisconnected = qfalse;
+        cls.download.bWWWDl = qfalse;
+        CL_Disconnect(qtrue);
+        Cvar_Set("ui_connecting", "0");
+        Cvar_Set("ui_dl_running", "0");
+        return;
+    }
+#endif
 
 	if (cls.state != CA_DISCONNECTED && cls.state != CA_CINEMATIC)
 	{
