@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [master]
-    paths: ['src/**', 'Makefile', '.github/workflows/vita-b001.yml']
+    paths: ['src/**', 'etmain/**', 'Makefile', '.github/workflows/vita-b001.yml']
 permissions:
   contents: read
 concurrency:
