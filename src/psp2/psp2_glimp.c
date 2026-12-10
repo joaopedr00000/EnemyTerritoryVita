@@ -208,7 +208,7 @@ void GLimp_Init(glconfig_t *glConfig, windowContext_t *context)
 	glConfig->isFullscreen = qtrue;
 	
 	if (!inited){
-		vglInitExtended(0x10000, glConfig->vidWidth, glConfig->vidHeight, 0x2000000, SCE_GXM_MULTISAMPLE_4X);
+		vglInitExtended(0x10000, glConfig->vidWidth, glConfig->vidHeight, 0x2000000, SCE_GXM_MULTISAMPLE_2X);
 		Ren_Print("vitaGL initialized successfully!\n");
 		
 		vglUseVram(GL_TRUE);
