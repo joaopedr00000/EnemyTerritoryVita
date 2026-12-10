@@ -413,7 +413,7 @@ Receive one packet
 qboolean NET_GetPacket(netadr_t *net_from, msg_t *net_message, fd_set *fdr)
 {
 	int 	ret;
-	struct sockaddr_storage from;
+	struct sockaddr_storage from = {0};
 	socklen_t	fromlen;
 	int		err;
 
@@ -432,7 +432,7 @@ qboolean NET_GetPacket(netadr_t *net_from, msg_t *net_message, fd_set *fdr)
 		else
 		{
 
-			memset( ((struct sockaddr_in *)&from)->sin_zero, 0, 8 );
+			memset(((struct sockaddr_in *)&from)->sin_zero, 0, sizeof(((struct sockaddr_in *)&from)->sin_zero));
 
 			if ( usingSocks && memcmp( &from, &socksRelayAddr, fromlen ) == 0 ) {
 				if ( ret < 10 || net_message->data[0] != 0 || net_message->data[1] != 0 || net_message->data[2] != 0 || net_message->data[3] != 1 ) {

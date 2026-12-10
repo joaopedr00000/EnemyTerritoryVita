@@ -77,7 +77,7 @@ typedef struct write_result_s
 static size_t DL_cb_FWriteFile(void *ptr, size_t size, size_t nmemb, void *stream)
 {
 	FILE *file = (FILE *)stream;
-	return fwrite(ptr, size, nmemb, file);
+	return fwrite(ptr, 1, size * nmemb, file);
 }
 
 /**
@@ -133,9 +133,12 @@ void DL_InitDownload(void)
 	}
 
 	/* Make sure curl has initialized, so the cleanup doesn't get confused */
-	curl_global_init(CURL_GLOBAL_ALL);
-
-	dl_multi = curl_multi_init();
+	if (curl_global_init(CURL_GLOBAL_ALL) != CURLE_OK) {
+        Com_Printf("Download: curl global initialization failed\n");
+        return;
+    }
+    dl_multi = curl_multi_init();
+    if (!dl_multi) { curl_global_cleanup(); return; }
 
 	Com_Printf("Client download subsystem initialized\n");
 	dl_initialized = 1;
@@ -202,8 +205,18 @@ int DL_BeginDownload(char *localName, const char *remoteName)
 	strcpy(referer, "ET://");
 	Q_strncpyz(referer + 5, Cvar_VariableString("cl_currentServerIP"), MAX_STRING_CHARS);
 
-	dl_request = curl_easy_init();
-	curl_easy_setopt(dl_request, CURLOPT_USERAGENT, va("%s %s", APP_NAME "/" APP_VERSION, curl_version()));
+	dl_request = dl_multi ? curl_easy_init() : NULL;
+    if (!dl_request) { fclose(dl_file); dl_file = NULL; return 0; }
+#ifdef __PSP2__
+    curl_easy_setopt(dl_request, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(dl_request, CURLOPT_CONNECTTIMEOUT, 20L);
+    curl_easy_setopt(dl_request, CURLOPT_LOW_SPEED_LIMIT, 1L);
+    curl_easy_setopt(dl_request, CURLOPT_LOW_SPEED_TIME, 45L);
+    curl_easy_setopt(dl_request, CURLOPT_PROTOCOLS_STR, "http,https");
+    curl_easy_setopt(dl_request, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+    Com_Printf("Vita HTTP download initialized\n");
+#endif
+    curl_easy_setopt(dl_request, CURLOPT_USERAGENT, va("%s %s", APP_NAME "/" APP_VERSION, curl_version()));
 	curl_easy_setopt(dl_request, CURLOPT_REFERER, referer);
 	curl_easy_setopt(dl_request, CURLOPT_URL, remoteName);
 	curl_easy_setopt(dl_request, CURLOPT_WRITEFUNCTION, DL_cb_FWriteFile);
@@ -226,6 +239,9 @@ int DL_BeginDownload(char *localName, const char *remoteName)
 	if (curl_multi_add_handle(dl_multi, dl_request) != CURLM_OK)
 	{
 		Com_Printf(S_COLOR_RED  "DL_BeginDownload: Error - invalid handle.\n");
+        curl_easy_cleanup(dl_request); dl_request = NULL;
+        fclose(dl_file); dl_file = NULL;
+        return 0;
 	}
 
 	Cvar_Set("cl_downloadName", remoteName);
@@ -335,7 +351,7 @@ dlStatus_t DL_DownloadLoop(void)
 	if (!dl_request)
 	{
 		Com_DPrintf("DL_DownloadLoop: Error - unexpected call with dl_request == NULL\n");
-		return DL_DONE;
+		return DL_FAILED;
 	}
 
 	if ((status = curl_multi_perform(dl_multi, &dls)) == CURLM_CALL_MULTI_PERFORM && dls)

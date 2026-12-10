@@ -2193,6 +2193,35 @@ void CL_CaptureFrameVideo(void)
  * @brief CL_Frame
  * @param[in] msec
  */
+#ifdef __PSP2__
+static int vitaDlLastTime, vitaDlLastCount, vitaDlLastReport;
+void VitaDownloadRequested(void)
+{
+    vitaDlLastTime = vitaDlLastReport = Sys_Milliseconds();
+    vitaDlLastCount = 0;
+}
+static void VitaDownloadWatch(void)
+{
+    if (!cls.download.downloadTempName[0] || cls.state != CA_CONNECTED ||
+        cls.download.bWWWDl || cls.download.bWWWDlDisconnected) return;
+    int now = Sys_Milliseconds();
+    if (cls.download.downloadCount != vitaDlLastCount) {
+        vitaDlLastCount = cls.download.downloadCount;
+        vitaDlLastTime = now;
+    }
+    if (now - vitaDlLastReport >= 5000) {
+        Com_Printf("Vita UDP download: bytes=%d block=%d reliable=%d/%d incoming=%d\n",
+            cls.download.downloadCount, cls.download.downloadBlock,
+            clc.reliableAcknowledge, clc.reliableSequence, clc.netchan.incomingSequence);
+        vitaDlLastReport = now;
+    }
+    if (now - vitaDlLastTime >= 45000) {
+        CL_AddReliableCommand("stopdl");
+        CL_WritePacket();
+        Com_Error(ERR_DROP, "Download stalled for 45 seconds. The server did not deliver more data. Try reconnecting or another server.");
+    }
+}
+#endif
 void CL_Frame(int msec)
 {
 	if (!com_cl_running->integer)
@@ -2263,6 +2292,9 @@ void CL_Frame(int msec)
 
 	// send intentions now
 	CL_SendCmd();
+#ifdef __PSP2__
+    VitaDownloadWatch();
+#endif
 
 	// resend a connection request if necessary
 	CL_CheckForResend();

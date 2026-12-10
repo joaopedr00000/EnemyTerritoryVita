@@ -23,7 +23,7 @@ cleanup() {
   fi
   find "$HOME" "$ROOT/download" -type f -iname '*vita3k*.log' -exec cp {} "$E/" \; 2>/dev/null || true
   kill "$XVFB_PID" 2>/dev/null || true
-  for f in "$E/firmware.log" "$E/emulator-glx.log" "$E/emulator-console.log" "$E/boot-b011.log" "$E/engine-b011.log" "$E/result.txt"; do
+  for f in "$E/firmware.log" "$E/emulator-glx.log" "$E/emulator-console.log" "$E/boot-b012.log" "$E/engine-b012.log" "$E/result.txt"; do
     if [[ -f "$f" ]]; then echo "=== $(basename "$f") ==="; tail -100 "$f"; fi
   done
 }
@@ -83,6 +83,15 @@ if [[ "${ET_LAB_PROFILE:-0}" == 1 ]]; then
   printf '"VitaLab"\n' > "$PROFILE/../defaultprofile.dat"
   printf 'seta name "VitaLab"\nseta r_mode "3"\nseta r_fullscreen "1"\nseta com_hunkMegs "64"\nseta r_picmip "0"\nseta r_textureMode "GL_LINEAR_MIPMAP_LINEAR"\n' > "$PROFILE/etconfig.cfg"
 fi
+DATA="$FS/ux0/data/ETLegacy"
+printf 'old build\n' > "$DATA/boot-b001.log"
+printf 'previous boot\n' > "$DATA/boot-b011.log"
+printf 'previous engine\n' > "$DATA/engine-b011.log"
+printf 'obsolete UI\n' > "$DATA/etmain/ui.mp.arm.suprx"
+printf 'keep custom log\n' > "$DATA/custom.log"
+mkdir -p "$DATA/jaymod"
+printf 'keep download\n' > "$DATA/jaymod/test.pk3"
+sha256sum "$DATA/etmain/pak0.pk3" "$DATA/etmain/pak1.pk3" "$DATA/etmain/pak2.pk3" "$DATA/custom.log" "$DATA/jaymod/test.pk3" > "$E/protected-files.sha256"
 # Launch installed application, without changing its executable or bypassing checks.
 "$EMU" --frontend sdl -r WETLEGACY -B OpenGL -l 1 > "$E/emulator-console.log" 2>&1 &
 EMU_PID=$!
@@ -92,7 +101,7 @@ if ! kill -0 "$EMU_PID" 2>/dev/null; then
   SDL_VIDEO_X11_FORCE_EGL=1 "$EMU" --frontend sdl -r WETLEGACY -B OpenGL -l 1 > "$E/emulator-console.log" 2>&1 &
   EMU_PID=$!
 fi
-BOOT="$FS/ux0/data/ETLegacy/boot-b011.log"
+BOOT="$FS/ux0/data/ETLegacy/boot-b012.log"
 for sec in $(seq 1 150); do
   if (( sec % 15 == 0 )); then
     import -window root "$E/screen-$sec.png" || true
@@ -102,6 +111,12 @@ for sec in $(seq 1 150); do
     exit 1
   fi
   if [[ -f "$BOOT" ]] && grep -q 'UI_INIT_OK' "$BOOT" && grep -q 'engine initialized' "$BOOT"; then
+    grep -q 'cleanup complete' "$BOOT"
+    test ! -e "$DATA/boot-b001.log"
+    test ! -e "$DATA/etmain/ui.mp.arm.suprx"
+    grep -qx 'previous boot' "$DATA/boot-b012-prev.log"
+    grep -qx 'previous engine' "$DATA/engine-b012-prev.log"
+    sha256sum -c "$E/protected-files.sha256" | tee "$E/cleanup-result.txt"
     # Check that process continues to run after UI initialization.
     sleep 20
     kill -0 "$EMU_PID"

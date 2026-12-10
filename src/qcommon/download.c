@@ -154,6 +154,12 @@ void Com_BeginDownload(const char *localName, const char *remoteName)
 	Cvar_SetValue("cl_downloadTime", cls.realtime);
 
 	Com_AddReliableCommand(va("download %s", remoteName));
+#ifdef __PSP2__
+    extern void VitaDownloadRequested(void);
+    VitaDownloadRequested();
+    Com_Printf("Vita download request queued: sequence=%d ack=%d state=%d\n",
+        clc.reliableSequence, clc.reliableAcknowledge, cls.state);
+#endif
 #endif
 }
 

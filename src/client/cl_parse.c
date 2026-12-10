@@ -848,6 +848,10 @@ void CL_ParseDownload(msg_t *msg)
 
 	// read the data
 	block = MSG_ReadShort(msg);
+#ifdef __PSP2__
+    if (block == 0 || (block == DLTYPE_WWW && !cls.download.bWWWDl))
+        Com_Printf("Vita download response: first block=%d\n", block);
+#endif
 
 	// unfortunately DLTYPE_WWW is -1 FIXME: change this someday!
 	//if (block < 0)
@@ -867,8 +871,17 @@ void CL_ParseDownload(msg_t *msg)
 			cls.download.downloadFlags = MSG_ReadLong(msg);
 			if (cls.download.downloadFlags & (1 << DL_FLAG_URL))
 			{
-				Sys_OpenURL(cls.download.downloadName, qtrue);
-				Cbuf_ExecuteText(EXEC_APPEND, "quit\n");
+				#ifdef __PSP2__
+                Com_Printf("External download URL unsupported on Vita; requesting server fallback.\n");
+                CL_AddReliableCommand("wwwdl ack");
+                CL_AddReliableCommand("wwwdl fail");
+                cls.download.bWWWDl = qtrue;
+                cls.download.bWWWDlAborting = qtrue;
+                return;
+#else
+                Sys_OpenURL(cls.download.downloadName, qtrue);
+                Cbuf_ExecuteText(EXEC_APPEND, "quit\n");
+#endif
 				CL_AddReliableCommand("wwwdl bbl8r");   // not sure if that's the right msg
 				cls.download.bWWWDlAborting = qtrue;
 				Com_Printf("Disconnecting from game to download file '%s' (fallback URL)\n", cls.download.downloadName);
@@ -955,9 +968,9 @@ void CL_ParseDownload(msg_t *msg)
 		if (!cls.download.download)
 		{
 			Com_Printf("Could not create %s\n", cls.download.downloadTempName);
-			CL_AddReliableCommand("stopdl");
-			Com_NextDownload();
-			return;
+            CL_AddReliableCommand("stopdl");
+            Com_Error(ERR_DROP, "Unable to create download file: %s", cls.download.downloadTempName);
+            return;
 		}
 	}
 
