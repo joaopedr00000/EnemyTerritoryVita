@@ -38,12 +38,12 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir -p out/logs out/ETLegacy/etmain
-          make -j2 vitaET.velf 2>&1 | tee out/logs/engine.log
+          make -k -j4 vitaET.velf 2>&1 | tee out/logs/engine.log
           for pair in cgame:cgame ui:ui game:qagame; do
             dir=${pair%:*}
             mod=${pair#*:}
             rm -f src/psp2/psp2_dll_hacks.o
-            make -C "src/$dir" -j2 2>&1 | tee "out/logs/$mod.log"
+            make -C "src/$dir" -k -j4 2>&1 | tee "out/logs/$mod.log"
             cp "src/$dir/$mod.suprx" "out/ETLegacy/etmain/$mod.mp.arm.suprx"
           done
       - name: Package experimental VPK

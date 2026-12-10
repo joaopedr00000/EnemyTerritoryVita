@@ -129,7 +129,7 @@ void R_RenderShadowEdges(void)
 					tess.xyz[i2 + tess.numVertexes][0], tess.xyz[i2 + tess.numVertexes][1], tess.xyz[i2 + tess.numVertexes][2]
 				};
 				vglVertexPointer( 3, GL_FLOAT, 0, 4, vertices );
-				vglDrawObjects(GL_TRIANGLE_STRIP, 4, GL_TRUE);
+				vglDrawObjects(GL_TRIANGLE_STRIP, 4);
 				//c_edges++;
 			}
 			/*else
@@ -298,7 +298,7 @@ void RB_ShadowFinish(void)
 		-100, -100, -10
 	};
 	vglVertexPointer( 3, GL_FLOAT, 0, 4, vertices );
-	vglDrawObjects(GL_TRIANGLE_FAN, 4, GL_TRUE);
+	vglDrawObjects(GL_TRIANGLE_FAN, 4);
 
 	qglColor4f(1, 1, 1, 1);
 	qglDisable(GL_STENCIL_TEST);

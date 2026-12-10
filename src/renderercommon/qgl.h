@@ -46,6 +46,8 @@ extern uint16_t *indices;
 
 #ifdef FEATURE_RENDERER_GLES
 #   include <vitaGL.h>
+/* Legacy ports used an additional implicit-WVP argument. */
+#define vglDrawObjects(mode, count, ...) vglDrawObjects((mode), (count))
 #else
 #   ifdef BUNDLED_GLEW
 #       include "GL/glew.h"
@@ -566,6 +568,7 @@ extern void (*glUnlockArraysEXT)(void);
 #define qglViewport glViewport
 
 #ifdef FEATURE_RENDERER_GLES
+#undef GL_CLAMP
 #define GL_CLAMP     GL_CLAMP_TO_EDGE
 #define GL_TEXTURE0_ARB GL_TEXTURE0
 #define GL_TEXTURE1_ARB GL_TEXTURE1
