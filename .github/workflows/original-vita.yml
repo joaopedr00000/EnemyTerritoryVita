@@ -1,4 +1,4 @@
-name: Original ET O012 ARM compile
+name: Original ET O013 ARM compile
 on:
   push:
     branches: [original-et]
@@ -33,7 +33,9 @@ jobs:
           for pkg in taihen SceShaccCgExt vitaShaRK vitaGL; do vdpm "$pkg"; done
           arm-vita-eabi-gcc --version
       - name: Compile, link and package original ET candidate
-        run: python3 tools/compile-original.py
+        run: |
+          bash -n tools/vita3k-original.sh
+          python3 tools/compile-original.py
       - uses: actions/upload-artifact@v4
         if: success()
         with:
@@ -43,7 +45,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: O012-original-compile-diagnostics
+          name: O013-original-compile-diagnostics
           path: out/logs/
           if-no-files-found: warn
 
