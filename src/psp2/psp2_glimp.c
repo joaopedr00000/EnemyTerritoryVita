@@ -185,12 +185,14 @@ static void GLimp_InitCvars(void)
 	Cvar_Get("r_oldMode", "", CVAR_ARCHIVE);
 }
 
+extern void VitaBootLog(const char *stage);
+
 void GLimp_Init(glconfig_t *glConfig, windowContext_t *context)
 {
 	Ren_Print("Initializing vitaGL\n");
 	GLimp_InitCvars();
 	
-	if (r_mode->integer < 0) r_mode->integer = 3;
+	if (r_mode->integer < 0 || r_mode->integer >= (int)(sizeof(r_vidModes) / sizeof(r_vidModes[0])) || r_vidModes[r_mode->integer].width > 960 || r_vidModes[r_mode->integer].height > 544) r_mode->integer = 3;
 	
 	glConfig->vidWidth = r_vidModes[r_mode->integer].width;
 	glConfig->vidHeight = r_vidModes[r_mode->integer].height;
@@ -210,6 +212,7 @@ void GLimp_Init(glconfig_t *glConfig, windowContext_t *context)
 	if (!inited){
 		vglInitExtended(0x10000, glConfig->vidWidth, glConfig->vidHeight, 0x2000000, SCE_GXM_MULTISAMPLE_2X);
 		Ren_Print("vitaGL initialized successfully!\n");
+		VitaBootLog("vitaGL context initialized (MSAA 2x)");
 		
 		/* Modern vitaGL selects its memory pools during initialization. */
 		inited = 1;
@@ -218,15 +221,17 @@ void GLimp_Init(glconfig_t *glConfig, windowContext_t *context)
 		sceAppMgrLoadExec("app0:/eboot.bin", NULL, NULL);
 	}
 	int i;
-	indices = (uint16_t*)malloc(sizeof(uint16_t)*MAX_INDICES);
+	if (!indices) indices = (uint16_t*)malloc(sizeof(uint16_t)*MAX_INDICES);
+	if (!indices) { ri.Error(ERR_FATAL, "Vita index buffer allocation failed"); return; }
 	for (i=0;i<MAX_INDICES;i++){
 		indices[i] = i;
 	}
 	vglIndexPointerMapped(indices);
 	glEnableClientState(GL_VERTEX_ARRAY);
-	gVertexBufferPtr = (float*)malloc(0x100000);
-	gColorBufferPtr = (uint8_t*)malloc(0x100000);
-	gTexCoordBufferPtr = (float*)malloc(0x100000);
+	if (!gVertexBufferPtr) gVertexBufferPtr = (float*)malloc(0x100000);
+	if (!gColorBufferPtr) gColorBufferPtr = (uint8_t*)malloc(0x100000);
+	if (!gTexCoordBufferPtr) gTexCoordBufferPtr = (float*)malloc(0x100000);
+	if (!gVertexBufferPtr || !gColorBufferPtr || !gTexCoordBufferPtr) { ri.Error(ERR_FATAL, "Vita vertex buffer allocation failed"); return; }
 	gVertexBuffer = gVertexBufferPtr;
 	gColorBuffer = gColorBufferPtr;
 	gTexCoordBuffer = gTexCoordBufferPtr;

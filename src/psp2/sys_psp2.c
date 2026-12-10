@@ -45,13 +45,12 @@ void log2file(const char *format, ...) {
 	int done;
 	va_start(arg, format);
 	char msg[512];
-	done = vsprintf(msg, format, arg);
+	done = vsnprintf(msg, sizeof(msg), format, arg);
 	va_end(arg);
 	int i;
-	sprintf(msg, "%s\n", msg);
+	
 	FILE* f = fopen("ux0:data/ETLegacy/log.txt", "a+");
-	fwrite(msg, 1, strlen(msg), f);
-	fclose(f);
+	if (f) { fputs(msg, f); fputc('\n', f); fclose(f); }
 }
 
 #ifndef RELEASE

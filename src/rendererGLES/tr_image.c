@@ -37,7 +37,7 @@
 static byte          s_intensitytable[256];
 static unsigned char s_gammatable[256];
 
-int gl_filter_min = GL_LINEAR_MIPMAP_NEAREST;
+int gl_filter_min = GL_LINEAR;
 int gl_filter_max = GL_LINEAR;
 
 #define FILE_HASH_SIZE      4096
@@ -128,14 +128,15 @@ typedef struct
 	int minimize, maximize;
 } textureMode_t;
 
-textureMode_t modes[] =
+static const textureMode_t modes[] =
 {
-	{ "GL_NEAREST",                GL_NEAREST,                GL_NEAREST },
-	{ "GL_LINEAR",                 GL_LINEAR,                 GL_LINEAR  }/*,
-	{ "GL_NEAREST_MIPMAP_NEAREST", GL_NEAREST_MIPMAP_NEAREST, GL_NEAREST },
-	{ "GL_LINEAR_MIPMAP_NEAREST",  GL_LINEAR_MIPMAP_NEAREST,  GL_LINEAR  },
-	{ "GL_NEAREST_MIPMAP_LINEAR",  GL_NEAREST_MIPMAP_LINEAR,  GL_NEAREST },
-	{ "GL_LINEAR_MIPMAP_LINEAR",   GL_LINEAR_MIPMAP_LINEAR,   GL_LINEAR  }*/
+    { "GL_NEAREST", GL_NEAREST, GL_NEAREST },
+    { "GL_LINEAR", GL_LINEAR, GL_LINEAR },
+    /* The Vita upload path currently creates only level zero. */
+    { "GL_NEAREST_MIPMAP_NEAREST", GL_NEAREST, GL_NEAREST },
+    { "GL_LINEAR_MIPMAP_NEAREST", GL_LINEAR, GL_LINEAR },
+    { "GL_NEAREST_MIPMAP_LINEAR", GL_NEAREST, GL_NEAREST },
+    { "GL_LINEAR_MIPMAP_LINEAR", GL_LINEAR, GL_LINEAR }
 };
 
 /**
@@ -147,7 +148,7 @@ void GL_TextureMode(const char *string)
 	int     i;
 	image_t *glt;
 
-	for (i = 0 ; i < 6 ; i++)
+	for (i = 0 ; i < (int)(sizeof(modes) / sizeof(modes[0])); i++)
 	{
 		if (!Q_stricmp(modes[i].name, string))
 		{
@@ -155,10 +156,10 @@ void GL_TextureMode(const char *string)
 		}
 	}
 
-	if (i == 6)
+	if (i == (int)(sizeof(modes) / sizeof(modes[0])))
 	{
-		Ren_Print("bad filter name\n");
-		return;
+		Ren_Print("Unknown texture filter; using GL_LINEAR\n");
+		i = 1;
 	}
 
 	gl_filter_min = modes[i].minimize;

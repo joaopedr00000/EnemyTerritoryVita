@@ -433,6 +433,7 @@ void RB_TakeScreenshotTGA(int x, int y, int width, int height, const char *fileN
 	size_t offset = 18, memcount;
 
 	allbuf = RB_ReadPixels(x, y, width, height, &offset, &padlen);
+	if (!allbuf) { Ren_Print("Screenshot readback unavailable\n"); return; }
 	buffer = allbuf + offset - 18;
 
 	Com_Memset(buffer, 0, 18);
@@ -495,6 +496,7 @@ void RB_TakeScreenshotJPEG(int x, int y, int width, int height, char *fileName)
 	int    padlen;
 
 	buffer   = RB_ReadPixels(x, y, width, height, &offset, &padlen);
+	if (!buffer) { Ren_Print("Screenshot readback unavailable\n"); return; }
 	memcount = (width * 3 + padlen) * height;
 
 	// gamma correct
@@ -523,6 +525,7 @@ void RB_TakeScreenshotPNG(int x, int y, int width, int height, char *fileName)
 	int    padlen;
 
 	buffer   = RB_ReadPixels(x, y, width, height, &offset, &padlen);
+	if (!buffer) { Ren_Print("Screenshot readback unavailable\n"); return; }
 	memcount = (width * 3 + padlen) * height;
 
 	// gamma correct
@@ -726,6 +729,7 @@ void R_LevelShot(void)
 	Com_sprintf(checkname, sizeof(checkname), "levelshots/%s.tga", tr.world->baseName);
 
 	allsource = RB_ReadPixels(0, 0, glConfig.vidWidth, glConfig.vidHeight, &offset, &padlen);
+	if (!allsource) { Ren_Print("Levelshot readback unavailable\n"); return; }
 	source    = allsource + offset;
 
 	buffer = ri.Hunk_AllocateTempMemory(128 * 128 * 3 + 18);
@@ -1135,6 +1139,8 @@ void R_Register(void)
 /**
  * @brief R_Init
  */
+extern void VitaBootLog(const char *stage);
+
 void R_Init(void)
 {
 	int  err;
@@ -1194,17 +1200,29 @@ void R_Init(void)
 
 	R_InitNextFrame();
 
+	VitaBootLog("before InitOpenGL");
 	InitOpenGL();
+	VitaBootLog("OpenGL initialized");
 
+	VitaBootLog("before R_InitImages");
 	R_InitImages();
+	VitaBootLog("images initialized");
 
+	VitaBootLog("before R_InitShaders");
 	R_InitShaders();
+	VitaBootLog("shaders initialized");
 
+	VitaBootLog("before R_InitSkins");
 	R_InitSkins();
+	VitaBootLog("skins initialized");
 
+	VitaBootLog("before R_ModelInit");
 	R_ModelInit();
+	VitaBootLog("models initialized");
 
+	VitaBootLog("before R_InitFreeType");
 	R_InitFreeType();
+	VitaBootLog("fonts initialized");
 
 	err = qglGetError();
 	if (err != GL_NO_ERROR)

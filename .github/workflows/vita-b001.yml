@@ -1,4 +1,4 @@
-name: Vita B001
+name: Vita B002
 on:
   workflow_dispatch:
   push:
@@ -57,24 +57,37 @@ jobs:
           set -euxo pipefail
           vita-make-fself -s vitaET.velf out/eboot.bin
           vita-mksfoex -s TITLE_ID=WETLEGACY -d ATTRIBUTE2=12 "Enemy Territory Vita" out/param.sfo
-          vita-pack-vpk -s out/param.sfo -b out/eboot.bin out/EnemyTerritoryVita-B001.vpk
-          test -s out/EnemyTerritoryVita-B001.vpk
-          unzip -t out/EnemyTerritoryVita-B001.vpk
+          vita-pack-vpk -s out/param.sfo -b out/eboot.bin out/EnemyTerritoryVita-B002.vpk
+          test -s out/EnemyTerritoryVita-B002.vpk
+          unzip -t out/EnemyTerritoryVita-B002.vpk
           printf '%s\n' 'Install the VPK. Copy ETLegacy to ux0:data/. Add original pak0.pk3, pak1.pk3, pak2.pk3 into ux0:data/ETLegacy/etmain/. Runtime shader compiler libshacccg.suprx is required. Experimental; not validated on hardware.' > out/INSTALL.txt
           git rev-parse HEAD > out/commit.txt
+          mkdir -p out/symbols
+          cp vitaET.elf.unstripped.elf out/symbols/
+          arm-vita-eabi-nm -n vitaET.elf.unstripped.elf > out/symbols/vitaET.nm.txt
+          for pair in cgame:cgame ui:ui game:qagame; do
+            dir=${pair%:*}; mod=${pair#*:}
+            cp "src/$dir/$mod.elf.unstripped.elf" out/symbols/
+          done
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: EnemyTerritoryVita-B001
+          name: EnemyTerritoryVita-B002
           path: |
-            out/EnemyTerritoryVita-B001.vpk
+            out/EnemyTerritoryVita-B002.vpk
             out/ETLegacy/
             out/INSTALL.txt
             out/commit.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: B002-debug-symbols
+          path: out/symbols/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: B001-build-logs
+          name: B002-build-logs
           path: out/logs/
           if-no-files-found: warn

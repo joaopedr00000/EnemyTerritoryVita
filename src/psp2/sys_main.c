@@ -229,6 +229,8 @@ Sys_Print
 */
 void Sys_Print( const char *msg )
 {
+	FILE *log = fopen("ux0:data/ETLegacy/log.txt", "a");
+	if (log) { fputs(msg, log); fclose(log); }
 	CON_Print( msg );
 }
 
@@ -522,13 +524,13 @@ qboolean Sys_WritePIDFile(void)
 main
 =================
 */
-static void VitaBootLog(const char *stage)
+void VitaBootLog(const char *stage)
 {
 	FILE *log;
 	sceIoMkdir("ux0:data/ETLegacy", 0777);
-	log = fopen("ux0:data/ETLegacy/boot-b001.log", "a");
+	log = fopen("ux0:data/ETLegacy/boot-b002.log", "a");
 	if (log) {
-		fprintf(log, "B001: %s\n", stage);
+		fprintf(log, "B002: %s\n", stage);
 		fclose(log);
 	}
 }
@@ -569,6 +571,11 @@ int wolfet_main(SceSize argc, void *argv)
 extern void IN_Init();
 
 int main(int argc, char **argv) {
+	sceIoMkdir("ux0:data/ETLegacy", 0777);
+	remove("ux0:data/ETLegacy/boot-b002-prev.log");
+	rename("ux0:data/ETLegacy/boot-b002.log", "ux0:data/ETLegacy/boot-b002-prev.log");
+	remove("ux0:data/ETLegacy/log-prev.txt");
+	rename("ux0:data/ETLegacy/log.txt", "ux0:data/ETLegacy/log-prev.txt");
 	VitaBootLog("application started");
 	
 	// Setting maximum clocks
