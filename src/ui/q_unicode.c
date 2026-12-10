@@ -597,6 +597,9 @@ void Q_UTF8_RegisterFont(const char *fontName, int pointSize, fontHelper_t *font
 		font->GetGlyph = &Q_UTF8_GetGlyphVanilla;
 	}
 
+#ifdef __PSP2__
+    if (!font->fontData) { font->GetGlyph = NULL; return; }
+#endif
 	font_register(fontName, pointSize, font->fontData);
 }
 

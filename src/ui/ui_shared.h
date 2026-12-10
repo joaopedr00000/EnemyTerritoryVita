@@ -775,8 +775,27 @@ void C_PanelButtonsSetup(panel_button_t **buttons, float xoffset);      // calle
 #endif
 
 #define RegisterFont(fontName, pointSize, font) Q_UTF8_RegisterFont(fontName, pointSize, font, IS_FUNC_SUPPORTED(UNICODE_SUPPORT_VERSION), &trap_R_RegisterFont)
+#ifdef __PSP2__
+/* A built-in UI can survive a renderer restart with an unregistered font.
+ * Keep layout/paint safe until font assets are registered again. */
+static inline float VitaGlyphScale(fontHelper_t *font)
+{
+    return font && font->fontData && font->GetGlyph ?
+        ((fontInfo_t *)font->fontData)->glyphScale : 1.0f;
+}
+static inline glyphInfo_t *VitaGetGlyph(fontHelper_t *font, const char *text)
+{
+    static glyphInfo_t blank;
+    if (!font || !font->fontData || !font->GetGlyph || !text) return &blank;
+    glyphInfo_t *glyph = font->GetGlyph(font->fontData, Q_UTF8_CodePoint(text));
+    return glyph ? glyph : &blank;
+}
+#define Q_UTF8_GlyphScale(font) VitaGlyphScale(font)
+#define Q_UTF8_GetGlyph(font, string) VitaGetGlyph(font, string)
+#else
 #define Q_UTF8_GlyphScale(font) ((fontInfo_t *)font->fontData)->glyphScale
 #define Q_UTF8_GetGlyph(font, string) font->GetGlyph(font->fontData, Q_UTF8_CodePoint(string))
+#endif
 //#define Q_UTF8_GetGlyph(font, string) Q_UTF8_GetGlyphSafe(font, IS_FUNC_SUPPORTED(UNICODE_SUPPORT_VERSION), string)
 
 #endif // #ifndef INCLUDE_UI_SHARED_H

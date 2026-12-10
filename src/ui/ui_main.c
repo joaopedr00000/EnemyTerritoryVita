@@ -251,6 +251,9 @@ void _UI_DrawRect(float x, float y, float width, float height, float size, const
  */
 void Text_SetActiveFont(int font)
 {
+#ifdef __PSP2__
+    if (font < 0 || font >= UI_FONT_COUNT) font = 0;
+#endif
 	uiInfo.activeFont = font;
 }
 
@@ -8050,6 +8053,14 @@ static void UI_RunCinematicFrame(int handle)
 void UI_Init(int legacyClient, int clientVersion)
 {
 	int x;
+#if defined(__PSP2__) && defined(VITA_BUILTIN_VM)
+    // Unlike a dynamically unloaded UI VM, the static VM retains globals.
+    uiInfo.activeFont = 0;
+    uiInfo.uiDC.Assets.fontRegistered = qfalse;
+    CLEAR_EDITITEM();
+    g_waitingForKey = qfalse;
+    g_bindItem = NULL;
+#endif
 	Com_Printf(S_COLOR_MDGREY "Initializing Legacy ui " S_COLOR_GREEN ETLEGACY_VERSION "\n");
 
 	UI_RegisterCvars();
