@@ -32,6 +32,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include <errno.h>
 
 #include <vitasdk.h>
+#include <psp2/kernel/sysmem.h>
 #include <vitaGL.h>
 
 #include "sys_local.h"
@@ -40,7 +41,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "../qcommon/q_shared.h"
 #include "../qcommon/qcommon.h"
 
-int _newlib_heap_size_user = 128 * 1024 * 1024;
+unsigned int _newlib_heap_size_user = 160u * 1024u * 1024u;
 
 static char binaryPath[ MAX_OSPATH ] = { 0 };
 static char installPath[ MAX_OSPATH ] = { 0 };
@@ -238,7 +239,7 @@ void VitaLogWrite(const char *path, const char *msg)
 void VitaBootLog(const char *stage);
 void Sys_Print( const char *msg )
 {
-	VitaLogWrite("ux0:/data/ETLegacy/engine-b009.log", msg);
+	VitaLogWrite("ux0:/data/ETLegacy/engine-b010.log", msg);
 	CON_Print( msg );
 }
 
@@ -555,8 +556,27 @@ main
 void VitaBootLog(const char *stage)
 {
     char msg[1200];
-    snprintf(msg, sizeof(msg), "B009: %s\n", stage);
-    VitaLogWrite("ux0:/data/ETLegacy/boot-b009.log", msg);
+    snprintf(msg, sizeof(msg), "B010: %s\n", stage);
+    VitaLogWrite("ux0:/data/ETLegacy/boot-b010.log", msg);
+}
+
+/* Same independent memory-pool query used by CelestiaVita. The figures
+ * are free system pools, not the remaining space inside the newlib heap. */
+void VitaMemoryLog(const char *stage)
+{
+    SceKernelFreeMemorySizeInfo mem = {0};
+    char msg[224];
+    mem.size = sizeof(mem);
+    int rc = sceKernelGetFreeMemorySize(&mem);
+    if (rc >= 0) {
+        snprintf(msg, sizeof(msg), "memory [%s] heap_config=%u MiB free_user=%u KiB free_cdram=%u KiB free_phycont=%u KiB",
+            stage, _newlib_heap_size_user / (1024u*1024u),
+            (unsigned)mem.size_user / 1024u, (unsigned)mem.size_cdram / 1024u,
+            (unsigned)mem.size_phycont / 1024u);
+    } else {
+        snprintf(msg, sizeof(msg), "memory [%s] query failed rc=0x%08X", stage, (unsigned)rc);
+    }
+    VitaBootLog(msg);
 }
 
 int wolfet_main(SceSize argc, void *argv)
@@ -576,8 +596,10 @@ int wolfet_main(SceSize argc, void *argv)
 	VitaBootLog("engine thread entered");
 	CON_Init( );
 	VitaBootLog("console initialized");
+	VitaMemoryLog("before Com_Init");
 	Com_Init( commandLine );
 	VitaBootLog("engine initialized");
+	VitaMemoryLog("after Com_Init");
 	NET_Init( );
 	VitaBootLog("network initialized");
 
@@ -589,7 +611,8 @@ int wolfet_main(SceSize argc, void *argv)
 		sceKernelPowerTick(0);
 		
 		Com_Frame( );
-		if (++frames == 1) VitaBootLog("first frame returned");
+		if (++frames == 1) { VitaBootLog("first frame returned"); VitaMemoryLog("first frame"); }
+        if (frames % 1800 == 0) VitaMemoryLog("steady state");
         if (frames % 300 == 0) { char msg[96]; snprintf(msg,sizeof(msg),"frame heartbeat frames=%u ms=%d",frames,Sys_Milliseconds()); VitaBootLog(msg); }
 	}
 
@@ -600,12 +623,13 @@ extern void IN_Init();
 
 int main(int argc, char **argv) {
 	sceIoMkdir("ux0:data/ETLegacy", 0777);
-	sceIoRemove("ux0:/data/ETLegacy/boot-b009-prev.log");
-    sceIoRename("ux0:/data/ETLegacy/boot-b009.log", "ux0:/data/ETLegacy/boot-b009-prev.log");
-    sceIoRemove("ux0:/data/ETLegacy/engine-b009-prev.log");
-    sceIoRename("ux0:/data/ETLegacy/engine-b009.log", "ux0:/data/ETLegacy/engine-b009-prev.log");
-    VitaLogWrite("ux0:/data/ETLegacy/engine-b009.log", "B009: new session\n");
-	VitaBootLog("application started (UI-only static VM, 128 MiB heap)");
+	sceIoRemove("ux0:/data/ETLegacy/boot-b010-prev.log");
+    sceIoRename("ux0:/data/ETLegacy/boot-b010.log", "ux0:/data/ETLegacy/boot-b010-prev.log");
+    sceIoRemove("ux0:/data/ETLegacy/engine-b010-prev.log");
+    sceIoRename("ux0:/data/ETLegacy/engine-b010.log", "ux0:/data/ETLegacy/engine-b010-prev.log");
+    VitaLogWrite("ux0:/data/ETLegacy/engine-b010.log", "B010: new session\n");
+	VitaBootLog("application started (UI-only static VM, 160 MiB heap, extended memory requested)");
+    VitaMemoryLog("startup");
     {
         const char *files[] = {"app0:/legacyvita/pak3_vita.pk3"};
         for (unsigned int n = 0; n < sizeof(files)/sizeof(files[0]); n++) {

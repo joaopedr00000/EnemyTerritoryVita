@@ -23,7 +23,7 @@ cleanup() {
   fi
   find "$HOME" "$ROOT/download" -type f -iname '*vita3k*.log' -exec cp {} "$E/" \; 2>/dev/null || true
   kill "$XVFB_PID" 2>/dev/null || true
-  for f in "$E/firmware.log" "$E/emulator-glx.log" "$E/emulator-console.log" "$E/boot-b009.log" "$E/engine-b009.log" "$E/result.txt"; do
+  for f in "$E/firmware.log" "$E/emulator-glx.log" "$E/emulator-console.log" "$E/boot-b010.log" "$E/engine-b010.log" "$E/result.txt"; do
     if [[ -f "$f" ]]; then echo "=== $(basename "$f") ==="; tail -100 "$f"; fi
   done
 }
@@ -92,7 +92,7 @@ if ! kill -0 "$EMU_PID" 2>/dev/null; then
   SDL_VIDEO_X11_FORCE_EGL=1 "$EMU" --frontend sdl -r WETLEGACY -B OpenGL -l 1 > "$E/emulator-console.log" 2>&1 &
   EMU_PID=$!
 fi
-BOOT="$FS/ux0/data/ETLegacy/boot-b009.log"
+BOOT="$FS/ux0/data/ETLegacy/boot-b010.log"
 for sec in $(seq 1 150); do
   if (( sec % 15 == 0 )); then
     import -window root "$E/screen-$sec.png" || true
