@@ -965,7 +965,7 @@ NOTE: might even want to add a small delay?
 ==================
 */
 void Sys_StartProcess( char *cmdline, qboolean doexit ) {
-	sceAppMgrLoadExec("app0:/mp_eboot.bin", NULL, NULL);
+	Com_Printf("External process launch is not supported on Vita.\n");
 }
 
 /*

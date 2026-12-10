@@ -839,7 +839,7 @@ void NET_OpenSocks( int port ) {
 		Com_Printf( "NET_OpenSocks: recv: %s\n", NET_ErrorString() );
 		return;
 	}
-	if( len < 2 || buf[0] != 5 ) {
+	if( len < 10 || buf[0] != 5 ) {
 		Com_Printf( "NET_OpenSocks: bad response\n" );
 		return;
 	}
@@ -855,7 +855,7 @@ void NET_OpenSocks( int port ) {
 	((struct sockaddr_in *)&socksRelayAddr)->sin_family = AF_INET;
 	((struct sockaddr_in *)&socksRelayAddr)->sin_addr.s_addr = *(int *)&buf[4];
 	((struct sockaddr_in *)&socksRelayAddr)->sin_port = *(short *)&buf[8];
-	memset( ((struct sockaddr_in *)&socksRelayAddr)->sin_zero, 0, 8 );
+	memset( ((struct sockaddr_in *)&socksRelayAddr)->sin_zero, 0, sizeof(((struct sockaddr_in *)&socksRelayAddr)->sin_zero) );
 
 	usingSocks = qtrue;
 }

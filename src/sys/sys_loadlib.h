@@ -45,7 +45,11 @@
 #    define Sys_LoadFunction(h, fn)   (void *)GetProcAddress((HMODULE)h, fn)
 #    define Sys_LibraryError()   "unknown"
 #else
-#    include <dlfcn.h>
+#    ifdef __PSP2__
+#        include "../psp2/dll_psp2.h"
+#    else
+#        include <dlfcn.h>
+#    endif
 #    define Sys_LoadLibrary(f)   dlopen(f, RTLD_NOW)
 #    define Sys_UnloadLibrary(h)     dlclose(h)
 #    define Sys_LoadFunction(h, fn)   dlsym(h, fn)
