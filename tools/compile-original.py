@@ -31,7 +31,7 @@ groups={
                 [p for p in sorted((src/"qcommon").glob("*.c")) if p.name not in {"vm_x86.c","dl_main.c","dl_main_stubs.c"}]+
                 [src/"game/q_math.c",src/"game/q_shared.c"],["-DDLL_ONLY"]),
  "renderer":([p for p in project_sources("renderer/renderer.vcproj") if p.parent.name in {"renderer","jpeg-6"}],[]),
- "botlib":([p for p in sorted((src/"botlib").glob("*.c")) if p.name!="botlib_stub.c"],[]),
+ "botlib":([p for p in sorted((src/"botlib").glob("*.c")) if p.name!="botlib_stub.c"],["-DBOTLIB"]),
  "splines":(sorted((src/"splines").glob("*.cpp")),[]),
  "platform":(sorted((root/"vita").glob("*.c")),[])
 }

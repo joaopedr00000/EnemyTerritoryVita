@@ -113,3 +113,23 @@ change("renderer/tr_backend.c", "qglDrawBuffer( cmd->buffer );", "#ifndef __PSP2
 change("renderer/tr_image.c", "qglTexParameterfv( GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, borderColor );", "#ifndef __PSP2__\n    qglTexParameterfv( GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, borderColor );\n#endif")
 # Avoid legacy numeric internal texture formats; keep actual RGBA content.
 change("renderer/tr_image.c", "if ( ( scaled_width == width ) &&", "#ifdef __PSP2__\n    internalFormat = GL_RGBA;\n#endif\n\n    if ( ( scaled_width == width ) &&")
+
+# Unsupported legacy debug/stereo features are excluded on Vita; no gameplay
+# drawing is replaced. Standard constants below remain in dead desktop paths.
+change("renderer/qgl.h", "#include <vitaGL.h>", """#include <vitaGL.h>
+#ifndef GL_EYE_PLANE
+#define GL_EYE_PLANE 0x2502
+#endif
+#ifndef GL_BACK_LEFT
+#define GL_BACK_LEFT 0x0402
+#endif
+#ifndef GL_BACK_RIGHT
+#define GL_BACK_RIGHT 0x0403
+#endif
+#ifndef GL_RGB5
+#define GL_RGB5 0x8050
+#endif""")
+change("renderer/tr_main.c", "qglHint( GL_FOG_HINT, curfog->hint );", "#ifndef __PSP2__\n    qglHint( GL_FOG_HINT, curfog->hint );\n#endif")
+change("renderer/tr_backend.c", "// counting up the number of increments that have happened\n\tif ( r_measureOverdraw->integer ) {", "// counting up the number of increments that have happened\n#ifndef __PSP2__\n\tif ( r_measureOverdraw->integer ) {")
+change("renderer/tr_backend.c", "ri.Hunk_FreeTempMemory( stencilReadback );\n\t}", "ri.Hunk_FreeTempMemory( stencilReadback );\n\t}\n#endif")
+change("splines/splines.cpp", "qglRasterPos3fv( v );\n\tqglCallLists( strlen( label ), GL_UNSIGNED_BYTE, label );", "#ifndef __PSP2__\n\tqglRasterPos3fv( v );\n\tqglCallLists( strlen( label ), GL_UNSIGNED_BYTE, label );\n#endif")
