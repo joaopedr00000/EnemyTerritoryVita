@@ -30,7 +30,7 @@ groups={
  "engine-core":(sorted((src/"client").glob("*.c"))+sorted((src/"server").glob("*.c"))+
                 [p for p in sorted((src/"qcommon").glob("*.c")) if p.name not in {"vm_x86.c","dl_main.c","dl_main_stubs.c"}]+
                 [src/"game/q_math.c",src/"game/q_shared.c"],["-DDLL_ONLY"]),
- "platform":([root/"vita/vita_paths.c"],[])
+ "platform":([root/"vita/vita_paths.c",root/"vita/vita_diagnostics.c"],[])
 }
 cc=os.environ.get("CC","arm-vita-eabi-gcc")
 flags=["-std=gnu99","-D__PSP2__","-DNDEBUG","-mcpu=cortex-a9","-mfpu=neon",

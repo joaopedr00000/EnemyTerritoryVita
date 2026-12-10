@@ -6,6 +6,8 @@ root=Path(__file__).resolve().parents[1]
 src=root/"out"/"source"
 if src.exists(): shutil.rmtree(src)
 shutil.copytree(root/"upstream"/"src",src)
+# Several GPL source files include ../../etmain/ui/menudef.h.
+shutil.copytree(root/"upstream"/"etmain",src.parent/"etmain",dirs_exist_ok=True)
 def change(name,old,new):
     p=src/name
     s=p.read_bytes()
@@ -52,4 +54,45 @@ for file in ("cgame/cg_syscalls.c","game/g_syscalls.c","ui/ui_syscalls.c"):
 #ifdef __PSP2__
 #include "../game/vita_vm_abi.h"
 #define syscall(...) WetInvoke(syscall, WET_ARGS(__VA_ARGS__))
+#endif""")
+
+# Original client instrumentation: prove that CG_INIT returned and actual player
+# snapshots progressed while the normal renderer completed active draw calls.
+change("client/cl_cgame.c", '#include "client.h"', '''#include "client.h"
+#ifdef __PSP2__
+#include "../game/bg_public.h"
+extern void WetBootLog(const char *msg);
+static int wetStart, wetLastSnapshot, wetSnapshots, wetFrames;
+static qboolean wetActive;
+#endif''')
+change("client/cl_cgame.c", "VM_Call( cgvm, CG_INIT, clc.serverMessageSequence, clc.lastExecutedServerCommand, clc.clientNum, clc.demoplaying );", """VM_Call( cgvm, CG_INIT, clc.serverMessageSequence, clc.lastExecutedServerCommand, clc.clientNum, clc.demoplaying );
+#ifdef __PSP2__
+    wetActive = qfalse;
+    wetStart = wetLastSnapshot = wetSnapshots = wetFrames = 0;
+    WetBootLog("ORIGINAL: CG_INIT returned");
+#endif""")
+change("client/cl_cgame.c", "VM_Call( cgvm, CG_DRAW_ACTIVE_FRAME, cl.serverTime, stereo, clc.demoplaying );", """VM_Call( cgvm, CG_DRAW_ACTIVE_FRAME, cl.serverTime, stereo, clc.demoplaying );
+#ifdef __PSP2__
+    if (cls.state == CA_ACTIVE && !clc.demoplaying && cl.snap.valid &&
+        cl.snap.ps.pm_type == PM_NORMAL && cl.snap.ps.stats[STAT_HEALTH] > 0) {
+        int now = Sys_Milliseconds();
+        if (!wetActive || cl.snap.serverTime < wetLastSnapshot) {
+            wetActive = qtrue;
+            wetStart = now;
+            wetLastSnapshot = cl.snap.serverTime;
+            wetFrames = wetSnapshots = 0;
+        }
+        ++wetFrames;
+        if (cl.snap.serverTime > wetLastSnapshot) {
+            wetLastSnapshot = cl.snap.serverTime;
+            ++wetSnapshots;
+        }
+        if (now - wetStart >= 10000 && wetSnapshots >= 20 && wetFrames >= 20) {
+            WetBootLog("ORIGINAL: active player and advancing snapshots for 10 seconds");
+            wetStart = now;
+            wetFrames = wetSnapshots = 0;
+        }
+    } else {
+        wetActive = qfalse;
+    }
 #endif""")
