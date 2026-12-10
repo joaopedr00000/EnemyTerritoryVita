@@ -1,4 +1,4 @@
-name: Original ET O002 ARM compile
+name: Original ET O003 ARM compile
 on:
   push:
     branches: [original-et]

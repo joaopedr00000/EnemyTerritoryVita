@@ -1,0 +1,47 @@
+name: Original ET Vita3K laboratory
+on:
+  push:
+    branches: [original-et]
+    paths: ['tools/vita3k-original.sh', '.github/workflows/original-vita3k.yml']
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run ID of original ET VPK candidate (empty = environment only)"
+        type: string
+        required: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.run_id != ''
+        with:
+          name: Original-ET-internal-candidate
+          path: lab/input
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Prepare original game and test emulator
+        env:
+          CANDIDATE_RUN: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          mode=prepare
+          if [[ -n "$CANDIDATE_RUN" ]]; then mode=gameplay; test -s lab/input/Original-ET.vpk; fi
+          docker run --rm -e MODE="$mode" -v "$PWD:/work" -w /work archlinux:latest bash -lc 'pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth xorg-xdpyinfo xdotool imagemagick mesa-utils mesa vulkan-swrast vulkan-tools qt6-base qt6-multimedia qt6-svg ffmpeg sdl3 unzip curl openssl && bash tools/vita3k-original.sh "$MODE" lab/input/Original-ET.vpk'
+      - uses: actions/upload-artifact@v4
+        if: success() && github.event_name == 'workflow_dispatch' && inputs.run_id != ''
+        with:
+          name: Original-ET-gameplay-validated
+          path: lab/input/Original-ET.vpk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Original-ET-Vita3K-evidence
+          path: lab/evidence/
+          if-no-files-found: warn
