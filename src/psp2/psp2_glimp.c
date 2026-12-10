@@ -217,8 +217,12 @@ void GLimp_Init(glconfig_t *glConfig, windowContext_t *context)
 		/* Modern vitaGL selects its memory pools during initialization. */
 		inited = 1;
 		cur_width = glConfig->vidWidth;
-	}else if (glConfig->vidWidth != cur_width){ // Changed resolution in game, restarting the game
-		sceAppMgrLoadExec("app0:/eboot.bin", NULL, NULL);
+	}else if (glConfig->vidWidth != cur_width){
+		/* Do not reload the process from inside renderer restart on Vita. */
+		VitaBootLog("resolution change deferred until next application launch");
+		glConfig->vidWidth = cur_width;
+		glConfig->vidHeight = cur_width == 480 ? 272 : cur_width == 640 ? 368 : cur_width == 720 ? 408 : 544;
+		glConfig->windowAspect = (float)glConfig->vidWidth / glConfig->vidHeight;
 	}
 	int i;
 	if (!indices) indices = (uint16_t*)malloc(sizeof(uint16_t)*MAX_INDICES);

@@ -40,7 +40,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "../qcommon/q_shared.h"
 #include "../qcommon/qcommon.h"
 
-int _newlib_heap_size_user = 158 * 1024 * 1024;
+int _newlib_heap_size_user = 128 * 1024 * 1024;
 
 static char binaryPath[ MAX_OSPATH ] = { 0 };
 static char installPath[ MAX_OSPATH ] = { 0 };
@@ -238,7 +238,7 @@ void VitaLogWrite(const char *path, const char *msg)
 void VitaBootLog(const char *stage);
 void Sys_Print( const char *msg )
 {
-	VitaLogWrite("ux0:/data/ETLegacy/engine-b006.log", msg);
+	VitaLogWrite("ux0:/data/ETLegacy/engine-b007.log", msg);
 	CON_Print( msg );
 }
 
@@ -285,19 +285,15 @@ Sys_UnloadDll
 =================
 */
 #ifdef VITA_BUILTIN_VM
-static int vita_vm_handles[3];
+static int vita_vm_handles[1];
 extern void vita_ui_dllEntry(intptr_t (*)(intptr_t, ...));
 extern intptr_t vita_ui_vmMain(intptr_t, ...);
-extern void vita_cgame_dllEntry(intptr_t (*)(intptr_t, ...));
-extern intptr_t vita_cgame_vmMain(intptr_t, ...);
-extern void vita_qagame_dllEntry(intptr_t (*)(intptr_t, ...));
-extern intptr_t vita_qagame_vmMain(intptr_t, ...);
 #endif
 
 void Sys_UnloadDll( void *dllHandle )
 {
 #ifdef VITA_BUILTIN_VM
-	for (int i = 0; i < 3; i++) if (dllHandle == &vita_vm_handles[i]) return;
+	for (int i = 0; i < 1; i++) if (dllHandle == &vita_vm_handles[i]) return;
 #endif
 	if( !dllHandle )
 	{
@@ -403,14 +399,6 @@ void *Sys_LoadGameDll(const char *name, qboolean extract,
     if (!strcmp(name, "ui")) {
         VitaBootLog("builtin UI dllEntry");
         *entryPoint = vita_ui_vmMain; vita_ui_dllEntry(systemcalls); return &vita_vm_handles[0];
-    }
-    if (!strcmp(name, "cgame")) {
-        VitaBootLog("builtin CGAME dllEntry");
-        *entryPoint = vita_cgame_vmMain; vita_cgame_dllEntry(systemcalls); return &vita_vm_handles[1];
-    }
-    if (!strcmp(name, "qagame")) {
-        VitaBootLog("builtin QAGAME dllEntry");
-        *entryPoint = vita_qagame_vmMain; vita_qagame_dllEntry(systemcalls); return &vita_vm_handles[2];
     }
 #endif
 
@@ -567,8 +555,8 @@ main
 void VitaBootLog(const char *stage)
 {
     char msg[1200];
-    snprintf(msg, sizeof(msg), "B006: %s\n", stage);
-    VitaLogWrite("ux0:/data/ETLegacy/boot-b006.log", msg);
+    snprintf(msg, sizeof(msg), "B007: %s\n", stage);
+    VitaLogWrite("ux0:/data/ETLegacy/boot-b007.log", msg);
 }
 
 int wolfet_main(SceSize argc, void *argv)
@@ -593,12 +581,15 @@ int wolfet_main(SceSize argc, void *argv)
 	NET_Init( );
 	VitaBootLog("network initialized");
 
+	VitaBootLog("entering frame loop");
+	int firstFrame = 1;
 	while( 1 )
 	{
 		// Prevent screen power-off
 		sceKernelPowerTick(0);
 		
 		Com_Frame( );
+		if (firstFrame) { VitaBootLog("first frame returned"); firstFrame = 0; }
 	}
 
 	return 0;
@@ -608,12 +599,12 @@ extern void IN_Init();
 
 int main(int argc, char **argv) {
 	sceIoMkdir("ux0:data/ETLegacy", 0777);
-	sceIoRemove("ux0:/data/ETLegacy/boot-b006-prev.log");
-    sceIoRename("ux0:/data/ETLegacy/boot-b006.log", "ux0:/data/ETLegacy/boot-b006-prev.log");
-    sceIoRemove("ux0:/data/ETLegacy/engine-b006-prev.log");
-    sceIoRename("ux0:/data/ETLegacy/engine-b006.log", "ux0:/data/ETLegacy/engine-b006-prev.log");
-    VitaLogWrite("ux0:/data/ETLegacy/engine-b006.log", "B006: new session\n");
-	VitaBootLog("application started");
+	sceIoRemove("ux0:/data/ETLegacy/boot-b007-prev.log");
+    sceIoRename("ux0:/data/ETLegacy/boot-b007.log", "ux0:/data/ETLegacy/boot-b007-prev.log");
+    sceIoRemove("ux0:/data/ETLegacy/engine-b007-prev.log");
+    sceIoRename("ux0:/data/ETLegacy/engine-b007.log", "ux0:/data/ETLegacy/engine-b007-prev.log");
+    VitaLogWrite("ux0:/data/ETLegacy/engine-b007.log", "B007: new session\n");
+	VitaBootLog("application started (UI-only static VM, 128 MiB heap)");
     {
         const char *files[] = {"app0:/legacyvita/pak3_vita.pk3"};
         for (unsigned int n = 0; n < sizeof(files)/sizeof(files[0]); n++) {
@@ -625,11 +616,8 @@ int main(int argc, char **argv) {
         }
     }
 	
-	// Setting maximum clocks
-	scePowerSetArmClockFrequency(444);
-	scePowerSetBusClockFrequency(222);
-	scePowerSetGpuClockFrequency(222);
-	scePowerSetGpuXbarClockFrequency(166);
+	// Diagnostic build: leave system clock policy unchanged.
+	VitaBootLog("system clock policy preserved");
 	
 	// Checking for libshacccg.suprx existence
 	SceIoStat st1, st2;
@@ -658,7 +646,8 @@ int main(int argc, char **argv) {
 	// We need a bigger stack to run Wolf:ET, so we create a new thread with a proper stack size
 	SceUID main_thread = sceKernelCreateThread("Wolf:ET", wolfet_main, 0x40, 0x200000, 0, 0, NULL);
 	if (main_thread >= 0){
-		sceKernelStartThread(main_thread, 0, NULL);
+		int rc = sceKernelStartThread(main_thread, 0, NULL);
+		if (rc < 0) { VitaBootLog("engine thread start failed"); sceKernelDeleteThread(main_thread); return 1; }
 		sceKernelWaitThreadEnd(main_thread, NULL, NULL);
 	}
 	return 0;
