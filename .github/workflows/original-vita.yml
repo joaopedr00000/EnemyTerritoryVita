@@ -1,0 +1,38 @@
+name: Original ET O001 ARM compile
+on:
+  push:
+    branches: [original-et]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  original-arm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VITASDK: /home/runner/vitasdk
+      VITASDK_CHANNEL: '2026.08'
+      VDPM_NONINTERACTIVE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned original GPL source
+        run: bash tools/fetch-original.sh
+      - name: Install VitaSDK
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git curl xz-utils
+          curl -fsSL https://github.com/vitasdk/vdpm/releases/latest/download/bootstrap-vitasdk.sh -o /tmp/bootstrap-vitasdk.sh
+          bash /tmp/bootstrap-vitasdk.sh
+          export PATH="$VITASDK/bin:$PATH"
+          echo "$VITASDK/bin" >> "$GITHUB_PATH"
+          vdpm zlib
+          arm-vita-eabi-gcc --version
+      - name: Compile original ARM source groups
+        run: python3 tools/compile-original.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: O001-original-compile-diagnostics
+          path: out/logs/
+          if-no-files-found: warn

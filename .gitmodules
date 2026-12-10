@@ -1,5 +1,0 @@
-[submodule "libs"]
-	path = libs
-	url = https://github.com/etlegacy/etlegacy-libs.git
-	branch = master
-	ignore = dirty
