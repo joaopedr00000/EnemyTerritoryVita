@@ -7,6 +7,10 @@ E="$ROOT/evidence"
 export HOME="$ROOT/home"
 export XDG_DATA_HOME="$HOME/.local/share" XDG_CONFIG_HOME="$HOME/.config" XDG_CACHE_HOME="$HOME/.cache"
 export LIBGL_ALWAYS_SOFTWARE=1 QT_X11_NO_MITSHM=1 SDL_AUDIODRIVER=dummy
+export MESA_GL_VERSION_OVERRIDE=4.6 MESA_GLSL_VERSION_OVERRIDE=460
+export GALLIUM_DRIVER=llvmpipe
+LVP="$(find /usr/share/vulkan/icd.d -name "lvp_icd*.json" -print -quit)"
+if [[ -n "$LVP" ]]; then export VK_ICD_FILENAMES="$LVP"; fi
 export DISPLAY=:98
 Xvfb "$DISPLAY" -screen 0 1280x800x24 +extension GLX -noreset > "$E/xvfb.log" 2>&1 &
 XVFB_PID=$!
@@ -61,7 +65,7 @@ for pak in pak0.pk3 pak1.pk3 pak2.pk3; do
   cp "$src" "$FS/ux0/data/ETLegacy/etmain/$pak"
 done
 # Launch installed application, without changing its executable or bypassing checks.
-"$EMU" --frontend sdl -r WETLEGACY -B OpenGL -l 1 > "$E/emulator-console.log" 2>&1 &
+"$EMU" --frontend sdl -r WETLEGACY -B Vulkan -l 1 > "$E/emulator-console.log" 2>&1 &
 EMU_PID=$!
 BOOT="$FS/ux0/data/ETLegacy/boot-b005.log"
 for sec in $(seq 1 150); do
