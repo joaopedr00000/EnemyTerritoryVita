@@ -17,7 +17,10 @@ void *Sys_LoadDll(const char *name,char *fqpath,WetEntry *entry,int (*syscalls)(
         Com_Printf("Native original modules do not support mod %s\n",game);return NULL;
     }
     for(unsigned i=0;i<sizeof(mods)/sizeof(mods[0]);++i)if(!strcmp(name,mods[i].name)){
-        Q_strncpyz(fqpath,Sys_GetDLLName(name),MAX_OSPATH);
+        /* Original vm_t::fqpath is MAX_QPATH+1, NOT MAX_OSPATH.
+         * Q_strncpyz pads its entire destination; passing 256 corrupted
+         * neighboring VM entries and the renderer's backEndData pointers. */
+        Q_strncpyz(fqpath,Sys_GetDLLName(name),MAX_QPATH+1);
         *entry=mods[i].entry;mods[i].init(syscalls);return &mods[i];
     }
     return NULL;

@@ -341,17 +341,16 @@ change("qcommon/common.c", "memset( buf, 0, size );\n\n#ifdef HUNK_DEBUG", """if
 # Vita has no renderer worker: make the single command/scene buffer invariant
 # independent of r_smp changes and hunk resets.
 change("renderer/tr_init.c", "void R_Init( void ) {", """#ifdef __PSP2__
-static backEndData_t wetBackend __attribute__((aligned(32)));
+/* Vita uses one hunk-backed renderer command buffer. */
 #endif
 void R_Init( void ) {""")
 change("renderer/tr_init.c", "\tbackEndData[0] = ri.Hunk_Alloc( sizeof( *backEndData[0] ) + sizeof( srfPoly_t ) * max_polys + sizeof( polyVert_t ) * max_polyverts, h_low );", """#ifdef __PSP2__
     max_polys = MAX_POLYS;
     max_polyverts = MAX_POLYVERTS;
-    memset(&wetBackend,0,sizeof(wetBackend));
-    backEndData[0] = &wetBackend;
-    backEndData[1] = &wetBackend;
+    backEndData[0] = ri.Hunk_Alloc(sizeof(*backEndData[0]), h_low);
+    backEndData[1] = NULL;
     tr.smpFrame = 0;
-    ri.Printf(PRINT_ALL,"VITA: single render buffer %p size %u\\n", (void*)&wetBackend,(unsigned)sizeof(wetBackend));
+    ri.Printf(PRINT_ALL,"VITA: single render buffer %p size %u\\n", (void*)backEndData[0],(unsigned)sizeof(*backEndData[0]));
 #else
     backEndData[0] = ri.Hunk_Alloc( sizeof( *backEndData[0] ) + sizeof( srfPoly_t ) * max_polys + sizeof( polyVert_t ) * max_polyverts, h_low );""")
 change("renderer/tr_init.c", "\t\tbackEndData[1] = NULL;\n\t}\n\tR_ToggleSmpFrame();", "\t\tbackEndData[1] = NULL;\n\t}\n#endif\n\tR_ToggleSmpFrame();")
@@ -399,3 +398,11 @@ change("renderer/tr_shader.c", "const drawSurfsCommand_t *ds_cmd =  (const drawS
                     (ds_cmd->numDrawSurfs && !ds_cmd->drawSurfs))
                     ri.Error(ERR_DROP,"Invalid draw surface command");
                 for""")
+
+# Enforce the native loader's real destination size at compile time.
+change("qcommon/vm.c", "vm->dllHandle = Sys_LoadDll( module, vm->fqpath, &vm->entryPoint, VM_DllSyscall );", """#ifdef __PSP2__
+        typedef char wet_fqpath_size_check[(sizeof(vm->fqpath)==MAX_QPATH+1)?1:-1];
+#endif
+        vm->dllHandle = Sys_LoadDll( module, vm->fqpath, &vm->entryPoint, VM_DllSyscall );""")
+# Advance even when the command contains zero draw surfaces.
+change("renderer/tr_shader.c", "\t\t\t\t\tcurCmd = (const void *)( ds_cmd + 1 );\n\t\t\t\t\tbreak;\n\t\t\t\t}\n\t\t\t}", "\t\t\t\t}\n                curCmd = (const void *)( ds_cmd + 1 );\n                break;\n\t\t\t}")
