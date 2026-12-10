@@ -521,6 +521,17 @@ qboolean Sys_WritePIDFile(void)
 main
 =================
 */
+static void VitaBootLog(const char *stage)
+{
+	FILE *log;
+	sceIoMkdir("ux0:data/ETLegacy", 0777);
+	log = fopen("ux0:data/ETLegacy/boot-b001.log", "a");
+	if (log) {
+		fprintf(log, "B001: %s\n", stage);
+		fclose(log);
+	}
+}
+
 int wolfet_main( int argc, char **argv )
 {
 	int   i;
@@ -531,13 +542,17 @@ int wolfet_main( int argc, char **argv )
 	// Set the initial time base
 	Sys_Milliseconds( );
 
-	sceIoMkdir("ux0:data/ETLegacy", 777);
+	sceIoMkdir("ux0:data/ETLegacy", 0777);
 	Sys_SetBinaryPath( "ux0:data/ETLegacy" );
 	Sys_SetDefaultInstallPath( "ux0:data/ETLegacy" );
 
+	VitaBootLog("engine thread entered");
 	CON_Init( );
+	VitaBootLog("console initialized");
 	Com_Init( commandLine );
+	VitaBootLog("engine initialized");
 	NET_Init( );
+	VitaBootLog("network initialized");
 
 	while( 1 )
 	{
@@ -553,6 +568,7 @@ int wolfet_main( int argc, char **argv )
 extern void IN_Init();
 
 int main(int argc, char **argv) {
+	VitaBootLog("application started");
 	
 	// Setting maximum clocks
 	scePowerSetArmClockFrequency(444);
@@ -579,8 +595,10 @@ int main(int argc, char **argv) {
 		sceKernelExitProcess(0);
 	}
 	
+	VitaBootLog("shader compiler present");
 	// Starting input
 	IN_Init();
+	VitaBootLog("input initialized");
 	
 	// We need a bigger stack to run Wolf:ET, so we create a new thread with a proper stack size
 	SceUID main_thread = sceKernelCreateThread("Wolf:ET", wolfet_main, 0x40, 0x200000, 0, 0, NULL);
