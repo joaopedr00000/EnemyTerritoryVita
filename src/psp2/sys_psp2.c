@@ -193,7 +193,12 @@ const char *Sys_Dirname(char *path) {
 
         /* The '/' is the last character, we have to look further.  */
         if (runp != path)
-            last_slash = memrchr(path, '/', runp - path);
+            {
+            last_slash = NULL;
+            while (runp > path) {
+                if (*--runp == '/') { last_slash = runp; break; }
+            }
+        }
     }
 
     if (last_slash != NULL) {

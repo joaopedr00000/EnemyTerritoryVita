@@ -613,7 +613,7 @@ static void ParseFoliage(dsurface_t *ds, drawVert_t *verts, msurface_t *surf, in
 	// calculate size
 	size = sizeof(*foliage) +
 	       numVerts * (sizeof(foliage->xyz[0]) + sizeof(foliage->normal[0]) + sizeof(foliage->texCoords[0]) + sizeof(foliage->lmTexCoords[0])) +
-	       numIndexes * sizeof(foliage->indexes[0]) +
+	       ((numIndexes * sizeof(foliage->indexes[0]) + 3) & ~3) +
 	       numInstances * sizeof(foliage->instances[0]);
 
 	// get memory
@@ -628,8 +628,8 @@ static void ParseFoliage(dsurface_t *ds, drawVert_t *verts, msurface_t *surf, in
 	foliage->normal       = ( vec4_t * )(foliage->xyz + foliage->numVerts);
 	foliage->texCoords    = ( vec2_t * )(foliage->normal + foliage->numVerts);
 	foliage->lmTexCoords  = ( vec2_t * )(foliage->texCoords + foliage->numVerts);
-	foliage->indexes      = ( unsigned int * )(foliage->lmTexCoords + foliage->numVerts);
-	foliage->instances    = ( foliageInstance_t * )(foliage->indexes + foliage->numIndexes);
+	foliage->indexes      = ( glIndex_t * )(foliage->lmTexCoords + foliage->numVerts);
+	foliage->instances    = ( foliageInstance_t * )((byte *)foliage->indexes + ((foliage->numIndexes * sizeof(foliage->indexes[0]) + 3) & ~3));
 
 	surf->data = (surfaceType_t *) foliage;
 

@@ -211,7 +211,7 @@ void GLimp_Init(glconfig_t *glConfig, windowContext_t *context)
 		vglInitExtended(0x10000, glConfig->vidWidth, glConfig->vidHeight, 0x2000000, SCE_GXM_MULTISAMPLE_2X);
 		Ren_Print("vitaGL initialized successfully!\n");
 		
-		vglUseVram(GL_TRUE);
+		/* Modern vitaGL selects its memory pools during initialization. */
 		inited = 1;
 		cur_width = glConfig->vidWidth;
 	}else if (glConfig->vidWidth != cur_width){ // Changed resolution in game, restarting the game

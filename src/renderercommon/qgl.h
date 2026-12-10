@@ -48,6 +48,7 @@ extern uint16_t *indices;
 #   include <vitaGL.h>
 /* Legacy ports used an additional implicit-WVP argument. */
 #define vglDrawObjects(mode, count, ...) vglDrawObjects((mode), (count))
+#define vglVertexPointerMapped(ptr) vglVertexPointerMapped(3, (ptr))
 #else
 #   ifdef BUNDLED_GLEW
 #       include "GL/glew.h"

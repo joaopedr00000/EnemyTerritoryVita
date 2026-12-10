@@ -35,10 +35,12 @@
 #ifndef INCLUDE_SDLDEF_H
 #define INCLUDE_SDLDEF_H
 
+#ifndef __PSP2__
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_cpuinfo.h>
 #include <SDL2/SDL_syswm.h>
 #include <SDL2/SDL_video.h>
 #include <SDL2/SDL_loadso.h>
+#endif
 
 #endif // #ifndef INCLUDE_SDLDEF_H
