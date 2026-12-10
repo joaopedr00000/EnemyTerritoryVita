@@ -29,13 +29,10 @@ jobs:
           path: lab/input
           run-id: ${{ github.event.inputs.run_id || github.event.workflow_run.id || '48465821639' }}
           github-token: ${{ github.token }}
-      - name: Install graphical environment
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb xauth x11-utils xdotool imagemagick mesa-utils libgl1-mesa-dri mesa-vulkan-drivers libegl1 libgl1 libxcb-cursor0 libxkbcommon-x11-0 libasound2t64 libfuse2t64 unzip curl vulkan-tools libqt6core6t64 libqt6gui6t64 libqt6widgets6t64 libqt6network6t64 libqt6opengl6t64 libqt6openglwidgets6t64 libqt6svg6 qt6-qpa-plugins libavcodec60 libavformat60 libavutil58 libswscale7 libswresample4 libvulkan1
-      - name: Boot game and capture evidence
+      - name: Boot in rolling Linux environment
         shell: bash
-        run: bash tools/vita3k-smoke.sh lab/input/EnemyTerritoryVita-B005.vpk
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work archlinux:latest bash -lc 'pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth xorg-xdpyinfo xdotool imagemagick mesa-utils mesa vulkan-swrast vulkan-tools qt6-base qt6-multimedia qt6-svg ffmpeg sdl3 unzip curl openssl && bash tools/vita3k-smoke.sh lab/input/EnemyTerritoryVita-B005.vpk'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

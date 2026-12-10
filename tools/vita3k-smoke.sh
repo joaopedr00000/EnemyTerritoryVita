@@ -8,7 +8,8 @@ export HOME="$ROOT/home"
 export XDG_DATA_HOME="$HOME/.local/share" XDG_CONFIG_HOME="$HOME/.config" XDG_CACHE_HOME="$HOME/.cache"
 export LIBGL_ALWAYS_SOFTWARE=1 QT_X11_NO_MITSHM=1 SDL_AUDIODRIVER=dummy
 export GALLIUM_DRIVER=llvmpipe
-export LIBGL_DRIVERS_PATH=/usr/lib/x86_64-linux-gnu/dri __GLX_VENDOR_LIBRARY_NAME=mesa
+export __GLX_VENDOR_LIBRARY_NAME=mesa
+if [[ -d /usr/lib/x86_64-linux-gnu/dri ]]; then export LIBGL_DRIVERS_PATH=/usr/lib/x86_64-linux-gnu/dri; elif [[ -d /usr/lib/dri ]]; then export LIBGL_DRIVERS_PATH=/usr/lib/dri; fi
 LVP="$(find /usr/share/vulkan/icd.d -name "lvp_icd*.json" -print -quit)"
 if [[ -n "$LVP" ]]; then export VK_ICD_FILENAMES="$LVP"; fi
 export DISPLAY=:98
