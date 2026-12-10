@@ -80,6 +80,60 @@ for pak in pak0.pk3 pak1.pk3 pak2.pk3; do
 done
 
 DATA="$FS/ux0/data/wfenemyterritory"
+# Extract only diagnostic shader definition, never modify game assets.
+for pak in "$DATA"/etmain/pak{0,1,2}.pk3; do
+  while IFS= read -r shader; do
+    if unzip -p "$pak" "$shader" | grep -qi 'ui/assets/et_clouds'; then
+      echo "=== $(basename "$pak") $shader ===" >> "$E/cloud-shader.txt"
+      unzip -p "$pak" "$shader" | grep -i -A 30 -B 2 'ui/assets/et_clouds' >> "$E/cloud-shader.txt" || true
+    fi
+  done < <(unzip -Z1 "$pak" | grep -Ei '^scripts/.*\.shader "$DATA"/etmain/pak{0,1,2}.pk3 > "$E/game-data.sha256"
+if [[ "$MODE" == prepare ]]; then
+  echo "ENVIRONMENT READY: firmware, shader compiler, original game assets, Vulkan/OpenGL software renderer. No VPK tested." | tee "$E/environment-result.txt"
+  exit 0
+fi
+[[ "$MODE" == gameplay ]]
+TITLE_ID="WFET00001"
+mkdir -p "$FS/ux0/app/$TITLE_ID"
+unzip -tq "$VPK"
+unzip -qo "$VPK" -d "$FS/ux0/app/$TITLE_ID"
+touch "$DATA/vita3k-match.test"
+sha256sum "$VPK" > "$E/candidate.sha256"
+"$EMU" --frontend sdl -r "$TITLE_ID" -B OpenGL -l 1 > "$E/emulator-console.log" 2>&1 &
+EMU_PID=$!
+sleep 4
+if ! kill -0 "$EMU_PID" 2>/dev/null; then
+  mv "$E/emulator-console.log" "$E/emulator-glx.log"
+  SDL_VIDEO_X11_FORCE_EGL=1 "$EMU" --frontend sdl -r "$TITLE_ID" -B OpenGL -l 1 > "$E/emulator-console.log" 2>&1 &
+  EMU_PID=$!
+fi
+BOOT="$DATA/boot.log"
+for sec in $(seq 1 420); do
+  if (( sec % 30 == 0 )); then import -window root "$E/screen-$sec.png" || true; fi
+  if ! kill -0 "$EMU_PID" 2>/dev/null; then import -window root "$E/failure-screen.png" || true; echo 'FAIL: emulator exited' | tee "$E/result.txt"; exit 1; fi
+  if [[ -f "$BOOT" ]] && grep -q 'ORIGINAL: local battery requested' "$BOOT" && grep -q 'ORIGINAL: CG_INIT returned' "$BOOT" &&
+     [[ "$(grep -c 'ORIGINAL: active player and advancing snapshots for 10 seconds' "$BOOT" || true)" -ge 2 ]]; then
+    import -window root "$E/gameplay-first.png"
+    sleep 11
+    kill -0 "$EMU_PID"
+    import -window root "$E/gameplay-second.png"
+    [[ "$(grep -c 'ORIGINAL: active player and advancing snapshots for 10 seconds' "$BOOT" || true)" -ge 3 ]]
+    sha256sum -c "$E/game-data.sha256"
+    sha256sum -c "$E/candidate.sha256"
+    for shot in "$E/gameplay-first.png" "$E/gameplay-second.png"; do
+      colors="$(magick "$shot" -resize 320x200 -format '%k' info:)"
+      test "$colors" -gt 100
+    done
+    echo 'PASS: original ET local battery, 30 seconds active player and snapshots; visual review required.' | tee "$E/result.txt"
+    exit 0
+  fi
+  sleep 1
+done
+echo 'FAIL: gameplay not confirmed' | tee "$E/result.txt"
+exit 1
+ || true)
+done
+if [[ -f "$E/cloud-shader.txt" ]]; then cat "$E/cloud-shader.txt"; fi
 sha256sum "$DATA"/etmain/pak{0,1,2}.pk3 > "$E/game-data.sha256"
 if [[ "$MODE" == prepare ]]; then
   echo "ENVIRONMENT READY: firmware, shader compiler, original game assets, Vulkan/OpenGL software renderer. No VPK tested." | tee "$E/environment-result.txt"

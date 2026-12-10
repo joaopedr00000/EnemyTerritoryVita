@@ -244,3 +244,41 @@ change("game/bg_misc.c", "*( out ) = String_Alloc( token.string );\n\treturn qtr
 # without dereferencing a null allocation.
 change("ui/ui_shared.c", "if ( allocPoint + size > MEM_POOL_SIZE ) {", "if ( size < 0 || size > MEM_POOL_SIZE - allocPoint || ((size + 15) & ~15) > MEM_POOL_SIZE - allocPoint ) {")
 change("ui/ui_shared.c", "str  = UI_Alloc( sizeof( stringDef_t ) );\n\t\tstr->next = NULL;", "str  = UI_Alloc( sizeof( stringDef_t ) );\n\t\tif (!str) return NULL;\n\t\tstr->next = NULL;")
+
+# O011 isolated the actual crash to registration of ui/assets/et_clouds.
+# Validate parser stage bounds and trace this shader without substituting it.
+change("renderer/tr_shader.c", "static qboolean ParseStage( shaderStage_t *stage, char **text ) {", """static qboolean ParseStage( shaderStage_t *stage, char **text ) {""")
+change("renderer/tr_shader.c", "stage->active = qtrue;\n\n\twhile ( 1 )\n\t{\n\t\ttoken = COM_ParseExt( text, qtrue );", """stage->active = qtrue;
+
+    while ( 1 )
+    {
+        token = COM_ParseExt( text, qtrue );
+        if (!Q_stricmp(shader.name,"ui/assets/et_clouds"))
+            ri.Printf(PRINT_ALL,"VITA: cloud stage token %s\\n",token ? token : "(null)");""")
+change("renderer/tr_shader.c", "else if ( token[0] == '{' ) {\n\t\t\tif ( !ParseStage( &stages[s], text ) ) {", """else if ( token[0] == '{' ) {
+            if (s >= MAX_SHADER_STAGES) {
+                ri.Printf(PRINT_WARNING,"Too many stages in shader %s\\n",shader.name);
+                return qfalse;
+            }
+            if ( !ParseStage( &stages[s], text ) ) {""")
+change("renderer/tr_shader.c", "shaderText = FindShaderInShaderText( strippedName );", """if (!Q_stricmp(strippedName,"ui/assets/et_clouds")) ri.Printf(PRINT_ALL,"VITA: clouds lookup begin\\n");
+    shaderText = FindShaderInShaderText( strippedName );
+    if (!Q_stricmp(strippedName,"ui/assets/et_clouds")) ri.Printf(PRINT_ALL,"VITA: clouds lookup result %d\\n",shaderText != NULL);""")
+change("renderer/tr_shader.c", "if ( !ParseShader( &shaderText ) ) {", """if (!Q_stricmp(strippedName,"ui/assets/et_clouds")) ri.Printf(PRINT_ALL,"VITA: clouds parse begin\\n");
+        if ( !ParseShader( &shaderText ) ) {""")
+change("renderer/tr_shader.c", "if ( implicitMap[ 0 ] == '\\0' ) {\n\t\t\tsh = FinishShader();", """if ( implicitMap[ 0 ] == '\\0' ) {
+            if (!Q_stricmp(strippedName,"ui/assets/et_clouds")) ri.Printf(PRINT_ALL,"VITA: clouds finish begin\\n");
+            sh = FinishShader();""")
+change("renderer/tr_image.c", "R_LoadImage( name, &pic, &width, &height );", """ri.Printf(PRINT_ALL,"VITA: image load %s\\n",name);
+    R_LoadImage( name, &pic, &width, &height );
+    ri.Printf(PRINT_ALL,"VITA: image load returned %s %d\\n",name,pic != NULL);""")
+change("renderer/tr_image.c", "image = R_CreateImage( ( char * ) name, pic, width, height, mipmap, allowPicmip, glWrapClampMode );", """ri.Printf(PRINT_ALL,"VITA: image create %s %dx%d\\n",name,width,height);
+    image = R_CreateImage( ( char * ) name, pic, width, height, mipmap, allowPicmip, glWrapClampMode );
+    ri.Printf(PRINT_ALL,"VITA: image created %s\\n",name);""")
+# The original parser accidentally checked a stale token when skipping
+# unsupported animmap variants. Consume the actual token on every iteration.
+p=src/"renderer/tr_shader.c"
+data=p.read_bytes()
+old=b"while ( token[0] )\n\t\t\t\t\tCOM_ParseExt( text, qfalse );"
+if data.count(old)!=2: raise RuntimeError("Unexpected animmap anchor")
+p.write_bytes(data.replace(old,b"while ( token[0] )\n\t\t\t\t\ttoken = COM_ParseExt( text, qfalse );"))
