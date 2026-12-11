@@ -270,4 +270,33 @@ char *IN_GetClipboardData(void)
 edit("Makefile",lambda s:s.replace("vendor/sha-1/sha1.o","vendor/sha-1/sha1.o src/sys/con_log.o",1))
 change("src/psp2/con_psp2.c","void CON_Print(const char *msg) {","void CON_Print(const char *msg) {\n    CON_LogWrite(msg);")
 
+
+# Package the matching modern resources, and mount them only in the local
+# default mod search path. The built-in UI's private whitelist remains
+# available during pure remote sessions; gameplay purity is not overridden.
+edit("src/psp2/sys_main.c",lambda s:s.replace("+set fs_game legacyvita","+set fs_game legacy").replace("B026","B027").replace("b026","b027"))
+def mount_mod(s):
+    s=s.replace("app0:/legacyvita/pak3_vita.pk3","app0:/legacy/pak3_vita.pk3")
+    anchor="FS_AddGameDirectory(fs_basepath->string, subPath, qtrue);"
+    return replace(s,anchor,anchor+'''
+#ifdef __PSP2__
+    if (!fs_numServerPaks && !Q_stricmp(subPath, DEFAULT_MODGAME))
+        FS_AddGameDirectory("app0:", subPath, qtrue);
+#endif''')
+edit("src/qcommon/files.c",mount_mod)
+# The public browser stays Legacy-only on the new base.
+def filter_legacy(s):
+    anchor="trap_LAN_GetServerInfo(ui_netSource.integer, i, info, MAX_STRING_CHARS);"
+    return replace(s,anchor,anchor+'''
+#ifdef __PSP2__
+    if (ping <= 0 || !UI_VitaLegacyServer(info)) {
+        UI_RemoveServerFromDisplayList(i);
+        if (ping > 0) trap_LAN_MarkServerVisible(ui_netSource.integer,i,qfalse);
+        continue;
+    }
+    trap_Cvar_Set("ui_browserModFilter","1");
+#endif''')
+edit("src/ui/ui_main.c",filter_legacy)
+edit("etmain/ui/playonline.menu",lambda s:re.sub(r'cvarFloatList \{ "All" 0 "Legacy" 1 [^}]+\}', 'cvarFloatList { "Legacy" 1 }',s,count=1))
+
 print("Imported",len(applied),"Vita hunks; pending",len(rejected),"reconciliation; skipped",len(skipped),"nonplatform hunks.")
