@@ -210,4 +210,64 @@ edit("src/rendererGLES/tr_main.c",lambda s:s.replace("\tglHint(GL_FOG_HINT, curf
 # The modern filesystem and server use the upstream SHA1 implementation.
 edit("Makefile",lambda s:s.replace("$(CFILES:.c=.o)","$(CFILES:.c=.o) vendor/sha-1/sha1.o",1))
 
+
+# Resolve final link failures from the 2026-12-11 build.
+# C11 external-inline semantics do not emit a definition for this local helper.
+change("src/cgame/cg_hud_editor.c","void ID_INLINE CG_HudEditorAdjustWidthSpread(","static ID_INLINE void CG_HudEditorAdjustWidthSpread(")
+change("src/psp2/psp2_glimp.c","cvar_t *r_ext_multisample;","extern cvar_t *r_ext_multisample;")
+# Common time origin, native 64-bit microsecond precision; milliseconds retain
+# the legacy API's 32-bit return value.
+p="src/psp2/sys_psp2.c"
+def modern_clock(s):
+    i=s.index("int Sys_Milliseconds(void) {")
+    j=s.index("\n}",i)+2
+    return s[:i]+'''int64_t Sys_Microseconds(void)
+{
+    static uint64_t base;
+    uint64_t now=sceKernelGetProcessTimeWide();
+    if (!base) base=now;
+    return (int64_t)(now-base);
+}
+int Sys_Milliseconds(void)
+{
+    curtime=(int)(Sys_Microseconds()/1000);
+    return curtime;
+}'''+s[j:]
+edit(p,modern_clock)
+# No shell subprocess facility exists in this native console backend.
+# Return unsupported to the caller rather than pretend an encoder ran.
+change("src/qcommon/files.c",'#ifdef _WIN32\n\tfd->handleFiles.file.o = _popen(cmd, "wb");','#ifdef __PSP2__\n\tfd->handleFiles.file.o = NULL;\n#elif defined(_WIN32)\n\tfd->handleFiles.file.o = _popen(cmd, "wb");')
+# Optional desktop-only window flash and splash hooks: explicitly unsupported.
+# The normal Vita renderer and loading UI remain active.
+edit("src/psp2/psp2_glimp.c",lambda s:s+'''
+void GLimp_FlashWindow(int state)
+{
+    (void)state;
+}
+qboolean GLimp_SplashImage(qboolean (*load)(const char *,byte *,unsigned int,unsigned int,unsigned int,uint8_t))
+{
+    (void)load;
+    return qfalse;
+}
+''')
+# Application-local clipboard: ownership of returned data matches IN_GetClipboardData.
+change("src/psp2/psp2_input.c","char *IN_GetClipboardData(void)\n{\n\treturn NULL;\n}",'''static char vitaClipboard[4096];
+void IN_SetClipboardData(const char *text)
+{
+    Q_strncpyz(vitaClipboard,text ? text : "",sizeof(vitaClipboard));
+}
+char *IN_GetClipboardData(void)
+{
+    char *copy;
+    size_t n;
+    if (!vitaClipboard[0]) return NULL;
+    n=strlen(vitaClipboard)+1;
+    copy=Z_Malloc(n);
+    memcpy(copy,vitaClipboard,n);
+    return copy;
+}''')
+# Actual upstream crash-log circular buffer, populated by the Vita console.
+edit("Makefile",lambda s:s.replace("vendor/sha-1/sha1.o","vendor/sha-1/sha1.o src/sys/con_log.o",1))
+change("src/psp2/con_psp2.c","void CON_Print(const char *msg) {","void CON_Print(const char *msg) {\n    CON_LogWrite(msg);")
+
 print("Imported",len(applied),"Vita hunks; pending",len(rejected),"reconciliation; skipped",len(skipped),"nonplatform hunks.")
