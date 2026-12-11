@@ -4406,6 +4406,16 @@ void UI_RunMenuScript(char **args)
 				}
 			}
 
+#ifdef __PSP2__
+			/* This port has a statically linked UI, not a native UI inside a PK3.
+			 * A pure listen server cannot authenticate that layout. Offer local
+			 * hosting as non-pure, without changing remote connection validation. */
+			if (!ui_dedicated.integer)
+			{
+				trap_Cvar_Set("sv_pure", "0");
+				trap_Print("Vita: local listen match uses non-pure mode (built-in UI).\n");
+			}
+#endif
 			trap_Cvar_Set("ui_connecting", "1");
 			trap_Cvar_Set("cg_thirdPerson", "0");
 			trap_Cvar_SetValue("dedicated", Com_Clamp(0, 2, ui_dedicated.integer));

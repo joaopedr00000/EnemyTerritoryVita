@@ -240,7 +240,7 @@ void VitaLogWrite(const char *path, const char *msg)
 void VitaBootLog(const char *stage);
 void Sys_Print( const char *msg )
 {
-	VitaLogWrite("ux0:/data/ETLegacy/engine-b023.log", msg);
+	VitaLogWrite("ux0:/data/ETLegacy/engine-b024.log", msg);
 	CON_Print( msg );
 }
 
@@ -557,8 +557,8 @@ main
 void VitaBootLog(const char *stage)
 {
     char msg[1200];
-    snprintf(msg, sizeof(msg), "B023: %s\n", stage);
-    VitaLogWrite("ux0:/data/ETLegacy/boot-b023.log", msg);
+    snprintf(msg, sizeof(msg), "B024: %s\n", stage);
+    VitaLogWrite("ux0:/data/ETLegacy/boot-b024.log", msg);
 }
 
 /* Same independent memory-pool query used by CelestiaVita. The figures
@@ -612,9 +612,9 @@ int wolfet_main(SceSize argc, void *argv)
         sceIoRead(lab, mode, sizeof(mode) - 1);
         sceIoClose(lab);
         sceIoRemove("ux0:data/ETLegacy/vita3k-match.test");
-        if (!strcmp(mode, "radar-pure")) {
-            VitaBootLog("LAB: local radar pure match requested");
-            Cbuf_AddText("set fs_game " DEFAULT_MODGAME "\nset sv_pure 1\nset g_gametype 2\nset g_warmup 0\nset g_doWarmup 0\nset g_teamForceBalance 0\nset sv_maxclients 4\nset activeAction \"team b 1 0 0\"\nmap radar\n");
+        if (!strcmp(mode, "radar-local")) {
+            VitaBootLog("LAB: local radar non-pure match requested");
+            Cbuf_AddText("set fs_game " DEFAULT_MODGAME "\nset sv_pure 0\nset g_gametype 2\nset g_warmup 0\nset g_doWarmup 0\nset g_teamForceBalance 0\nset sv_maxclients 4\nset activeAction \"team b 1 0 0\"\nmap radar\n");
         } else {
         VitaBootLog("LAB: local battery match requested");
         /* Non-pure isolated local fixture only: the remote server policy is unchanged. */
@@ -665,7 +665,7 @@ int main(int argc, char **argv) {
 	sceIoMkdir("ux0:data/ETLegacy", 0777);
     extern void VitaCleanupStartup(void);
     VitaCleanupStartup();
-    VitaLogWrite("ux0:/data/ETLegacy/engine-b023.log", "B023: new session\n");
+    VitaLogWrite("ux0:/data/ETLegacy/engine-b024.log", "B024: new session\n");
 	VitaBootLog("application started (UI-only static VM, 160 MiB heap, extended memory requested)");
     extern void VitaCleanupReport(void);
     VitaCleanupReport();

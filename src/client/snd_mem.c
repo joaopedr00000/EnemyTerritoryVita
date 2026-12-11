@@ -177,13 +177,25 @@ static int ResampleSfx(sfx_t *sfx, int channels, int inrate, int inwidth, int sa
 	int       sample, samplefrac = 0, fracstep = (int)(stepscale * 256 * channels);
 	int       part;
 	sndBuffer *chunk = sfx->soundData;
+#ifdef __PSP2__
+	/* Exact rational phase accumulator avoids a 64-bit division per sample
+	 * on Cortex-A9. Source index stays identical to floor(i*rate/dma.speed). */
+	int sourceFrame = 0;
+	unsigned int phase = 0;
+	const unsigned int wholeStep = (unsigned int)inrate / dma.speed;
+	const unsigned int remainderStep = (unsigned int)inrate % dma.speed;
+#endif
 
 	for (i = 0 ; i < outcount ; i++)
 	{
 #ifdef __PSP2__
-		srcsample = (int)(((long long)i * inrate) / dma.speed);
-		if (srcsample >= samples) srcsample = samples - 1;
-		srcsample *= channels;
+		srcsample = (sourceFrame < samples ? sourceFrame : samples - 1) * channels;
+		sourceFrame += wholeStep;
+		phase += remainderStep;
+		if (phase >= (unsigned int)dma.speed) {
+			phase -= dma.speed;
+			++sourceFrame;
+		}
 #else
 		srcsample   = samplefrac >> 8;
 		samplefrac += fracstep;

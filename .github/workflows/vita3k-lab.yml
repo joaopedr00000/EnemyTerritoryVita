@@ -1,13 +1,13 @@
 name: Vita3K gameplay validation
 on:
   workflow_run:
-    workflows: ["Vita B023"]
+    workflows: ["Vita B024"]
     types: [completed]
     branches: [master]
   workflow_dispatch:
     inputs:
       run_id:
-        description: "Successful B023 build run ID"
+        description: "Successful B024 build run ID"
         required: true
         type: string
 permissions:
@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [battery, radar-pure]
+        case: [battery, radar-local]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -28,19 +28,19 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: actions/download-artifact@v4
         with:
-          name: B023-internal-candidate
+          name: B024-internal-candidate
           path: lab/input
           run-id: ${{ github.event.inputs.run_id || github.event.workflow_run.id }}
           github-token: ${{ github.token }}
       - name: Boot in rolling Linux environment
         shell: bash
         run: |
-          docker run --rm -e ET_LAB_PROFILE=1 -e ET_LAB_CASE=${{ matrix.case }} -v "$PWD:/work" -w /work archlinux:latest bash -lc 'pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth xorg-xdpyinfo xdotool imagemagick mesa-utils mesa vulkan-swrast vulkan-tools qt6-base qt6-multimedia qt6-svg ffmpeg sdl3 unzip curl openssl && bash tools/vita3k-smoke.sh lab/input/EnemyTerritoryVita-B023.vpk'
+          docker run --rm -e ET_LAB_PROFILE=1 -e ET_LAB_CASE=${{ matrix.case }} -v "$PWD:/work" -w /work archlinux:latest bash -lc 'pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth xorg-xdpyinfo xdotool imagemagick mesa-utils mesa vulkan-swrast vulkan-tools qt6-base qt6-multimedia qt6-svg ffmpeg sdl3 unzip curl openssl && bash tools/vita3k-smoke.sh lab/input/EnemyTerritoryVita-B024.vpk'
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: EnemyTerritoryVita-B023-${{ matrix.case }}-gameplay-validated
-          path: lab/input/EnemyTerritoryVita-B023.vpk
+          name: EnemyTerritoryVita-B024-${{ matrix.case }}-gameplay-validated
+          path: lab/input/EnemyTerritoryVita-B024.vpk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
