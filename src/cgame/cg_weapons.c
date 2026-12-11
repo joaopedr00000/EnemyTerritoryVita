@@ -1451,6 +1451,9 @@ static qboolean CG_RW_ParseClient(int handle, weaponInfo_t *weaponInfo)
 				return CG_RW_ParseError(handle, "expected weaponConfig filename");
 			}
 
+#ifdef __PSP2__
+			CG_Printf("Vita weapon animation config %s\n", filename);
+#endif
 			if (!CG_ParseWeaponConfig(filename, weaponInfo))
 			{
 				CG_Error("Couldn't register weapon (failed to parse %s)", filename);
@@ -1974,10 +1977,16 @@ void CG_RegisterWeapon(int weaponNum, qboolean force)
 
 	if (GetWeaponTableData(weaponNum)->weapFile)
 	{
+#ifdef __PSP2__
+		CG_Printf("Vita weapon begin %d %s\n", weaponNum, GetWeaponTableData(weaponNum)->weapFile);
+#endif
 		if (!CG_RegisterWeaponFromWeaponFile(va("weapons/%s.weap", GetWeaponTableData(weaponNum)->weapFile), weaponInfo))
 		{
 			CG_Printf(S_COLOR_RED "WARNING: failed to register media for weapon %i from %s.weap\n", weaponNum, GetWeaponTableData(weaponNum)->weapFile);
 		}
+#ifdef __PSP2__
+		else CG_Printf("Vita weapon ready %d %s\n", weaponNum, GetWeaponTableData(weaponNum)->weapFile);
+#endif
 	}
 	else
 	{

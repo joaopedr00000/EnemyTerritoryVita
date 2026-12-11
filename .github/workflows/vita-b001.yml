@@ -1,4 +1,4 @@
-name: Vita B021
+name: Vita B022
 on:
   workflow_dispatch:
   push:
@@ -64,7 +64,7 @@ jobs:
         run: |
           set -euxo pipefail
           vita-make-fself -s vitaET.velf out/eboot.bin
-          vita-mksfoex -s TITLE_ID=WETLEGACY -s APP_VER=00.21 -d ATTRIBUTE2=12 "Enemy Territory Vita" out/param.sfo
+          vita-mksfoex -s TITLE_ID=WETLEGACY -s APP_VER=00.22 -d ATTRIBUTE2=12 "Enemy Territory Vita" out/param.sfo
           mkdir -p out/legacyvita
           (cd etmain && zip -q -r ../out/legacyvita/pak3_vita.pk3 .)
           # The native client module is also available as a real PK3 entry for SV_TouchCGameDLL.
@@ -76,16 +76,16 @@ jobs:
             -a out/modules/cgame.mp.arm.suprx=modules/cgame.mp.arm.suprx \
             -a out/modules/qagame.mp.arm.suprx=modules/qagame.mp.arm.suprx \
             -a out/legacyvita/pak3_vita.pk3=legacyvita/pak3_vita.pk3 \
-            out/EnemyTerritoryVita-B021.vpk
+            out/EnemyTerritoryVita-B022.vpk
           for entry in eboot.bin legacyvita/pak3_vita.pk3 modules/cgame.mp.arm.suprx modules/qagame.mp.arm.suprx; do
-            unzip -p out/EnemyTerritoryVita-B021.vpk "$entry" > out/verify.bin
+            unzip -p out/EnemyTerritoryVita-B022.vpk "$entry" > out/verify.bin
             test -s out/verify.bin
           done
           rm out/verify.bin
-          test -s out/EnemyTerritoryVita-B021.vpk
-          unzip -t out/EnemyTerritoryVita-B021.vpk
-          python3 tools/verify-vita-memory.py out/EnemyTerritoryVita-B021.vpk | tee out/logs/extended-memory.txt
-          printf '%s\n' 'Install the VPK over B020. UI VM is built in; gameplay VMs load on demand and remain experimental. Private bundled UI resources are isolated from server mods. Optional CPU3 capability (CapUnlocker or equivalent) for audio; automatic CPU2 fallback. Compatibility bridge still based on 2.76: modern animation FPS/priority and weapon fields, compiled HUD fallback, parallel texture rows, frame telemetry. NOT full 2.86.2 protocol migration. Only Legacy-family mods are accepted; remote Legacy compatibility and gameplay remain unvalidated. Keep existing saves. Add original pak0.pk3, pak1.pk3, pak2.pk3 into ux0:data/ETLegacy/etmain/. Runtime shader compiler libshacccg.suprx is required. Experimental; not validated on hardware.' > out/INSTALL.txt
+          test -s out/EnemyTerritoryVita-B022.vpk
+          unzip -t out/EnemyTerritoryVita-B022.vpk
+          python3 tools/verify-vita-memory.py out/EnemyTerritoryVita-B022.vpk | tee out/logs/extended-memory.txt
+          printf '%s\n' 'Install the VPK over B021. UI VM is built in; gameplay VMs load on demand and remain experimental. Private bundled UI resources are isolated from server mods. Optional CPU3 capability (CapUnlocker or equivalent) for audio; automatic CPU2 fallback. Compatibility bridge still based on 2.76: modern animation FPS/priority and weapon fields, compiled HUD fallback, parallel texture rows, frame telemetry. NOT full 2.86.2 protocol migration. Only Legacy-family mods are accepted; remote Legacy compatibility and gameplay remain unvalidated. Keep existing saves. Add original pak0.pk3, pak1.pk3, pak2.pk3 into ux0:data/ETLegacy/etmain/. Runtime shader compiler libshacccg.suprx is required. Experimental; not validated on hardware.' > out/INSTALL.txt
           git rev-parse HEAD > out/commit.txt
           mkdir -p out/symbols
           cp vitaET.elf.unstripped.elf out/symbols/
@@ -95,21 +95,21 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: B021-internal-candidate
+          name: B022-internal-candidate
           path: |
-            out/EnemyTerritoryVita-B021.vpk
+            out/EnemyTerritoryVita-B022.vpk
             out/INSTALL.txt
             out/commit.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: B021-debug-symbols
+          name: B022-debug-symbols
           path: out/symbols/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: B021-build-logs
+          name: B022-build-logs
           path: out/logs/
           if-no-files-found: warn

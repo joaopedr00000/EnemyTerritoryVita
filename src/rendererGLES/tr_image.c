@@ -505,14 +505,14 @@ static void R_MipMap(byte *in, int width, int height)
 	byte *out;
 	int  row;
 
-	if (!r_simpleMipMaps->integer)
+	if (width <= 0 || height <= 0 || (width == 1 && height == 1))
+		return;
+
+	/* The filtered 2D routine has zero output on a 1xN or Nx1 input.
+	 * Use the existing 1D averaging path for the final mip levels. */
+	if (!r_simpleMipMaps->integer && width > 1 && height > 1)
 	{
 		R_MipMap2((unsigned *)in, width, height);
-		return;
-	}
-
-	if (width == 1 && height == 1)
-	{
 		return;
 	}
 

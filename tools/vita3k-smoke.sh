@@ -23,7 +23,7 @@ cleanup() {
   fi
   find "$HOME" "$ROOT/download" -type f -iname '*vita3k*.log' -exec cp {} "$E/" \; 2>/dev/null || true
   kill "$XVFB_PID" 2>/dev/null || true
-  for f in "$E/firmware.log" "$E/emulator-glx.log" "$E/emulator-console.log" "$E/boot-b021.log" "$E/engine-b021.log" "$E/result.txt"; do
+  for f in "$E/firmware.log" "$E/emulator-glx.log" "$E/emulator-console.log" "$E/boot-b022.log" "$E/engine-b022.log" "$E/result.txt"; do
     if [[ -f "$f" ]]; then echo "=== $(basename "$f") ==="; tail -100 "$f"; fi
   done
 }
@@ -85,15 +85,19 @@ if [[ "${ET_LAB_PROFILE:-0}" == 1 ]]; then
 fi
 DATA="$FS/ux0/data/ETLegacy"
 printf 'old build\n' > "$DATA/boot-b001.log"
-printf 'previous boot\n' > "$DATA/boot-b020.log"
-printf 'previous engine\n' > "$DATA/engine-b020.log"
+printf 'previous boot\n' > "$DATA/boot-b021.log"
+printf 'previous engine\n' > "$DATA/engine-b021.log"
 printf 'obsolete UI\n' > "$DATA/etmain/ui.mp.arm.suprx"
 printf 'keep custom log\n' > "$DATA/custom.log"
 mkdir -p "$DATA/jaymod"
 printf 'keep download\n' > "$DATA/jaymod/test.pk3"
 sha256sum "$DATA/etmain/pak0.pk3" "$DATA/etmain/pak1.pk3" "$DATA/etmain/pak2.pk3" "$DATA/custom.log" "$DATA/jaymod/test.pk3" > "$E/protected-files.sha256"
 # One-shot local match via normal engine commands in the exact candidate VPK.
-touch "$DATA/vita3k-match.test"
+case "${ET_LAB_CASE:-battery}" in
+  battery) touch "$DATA/vita3k-match.test"; EXPECTED='LAB: local battery match requested';;
+  radar-pure) printf 'radar-pure' > "$DATA/vita3k-match.test"; EXPECTED='LAB: local radar pure match requested';;
+  *) exit 2;;
+esac
 sha256sum "$VPK" > "$E/candidate.sha256"
 # Launch installed application, without changing its executable or bypassing checks.
 "$EMU" --frontend sdl -r WETLEGACY -B OpenGL -l 1 > "$E/emulator-console.log" 2>&1 &
@@ -104,12 +108,12 @@ if ! kill -0 "$EMU_PID" 2>/dev/null; then
   SDL_VIDEO_X11_FORCE_EGL=1 "$EMU" --frontend sdl -r WETLEGACY -B OpenGL -l 1 > "$E/emulator-console.log" 2>&1 &
   EMU_PID=$!
 fi
-BOOT="$FS/ux0/data/ETLegacy/boot-b021.log"
+BOOT="$FS/ux0/data/ETLegacy/boot-b022.log"
 for sec in $(seq 1 420); do
   if (( sec % 30 == 0 )); then
     import -window root "$E/screen-$sec.png" || true
   fi
-  if [[ -f "$DATA/engine-b021.log" ]] && grep -q 'ERROR: Failed to locate cgame.mp.arm.suprx' "$DATA/engine-b021.log"; then
+  if [[ -f "$DATA/engine-b022.log" ]] && grep -q 'ERROR: Failed to locate cgame.mp.arm.suprx' "$DATA/engine-b022.log"; then
     echo 'FAIL: cgame packaging regression' | tee "$E/result.txt"
     exit 1
   fi
@@ -118,13 +122,13 @@ for sec in $(seq 1 420); do
     exit 1
   fi
   if [[ -f "$BOOT" ]] && grep -q 'CG_INIT returned' "$BOOT" &&
-     grep -q 'LAB: local battery match requested' "$BOOT" &&
+     grep -q "$EXPECTED" "$BOOT" &&
      [[ "$(grep -c 'GAMEPLAY: spawned player, advancing snapshots and active draws for 10 seconds' "$BOOT" || true)" -ge 2 ]]; then
     grep -q 'cleanup complete' "$BOOT"
     test ! -e "$DATA/boot-b001.log"
     test ! -e "$DATA/etmain/ui.mp.arm.suprx"
-    grep -qx 'previous boot' "$DATA/boot-b021-prev.log"
-    grep -qx 'previous engine' "$DATA/engine-b021-prev.log"
+    grep -qx 'previous boot' "$DATA/boot-b022-prev.log"
+    grep -qx 'previous engine' "$DATA/engine-b022-prev.log"
     sha256sum -c "$E/protected-files.sha256" | tee "$E/cleanup-result.txt"
     import -window root "$E/gameplay-first.png"
     sleep 10
@@ -136,7 +140,7 @@ for sec in $(seq 1 420); do
       colors="$(magick "$shot" -resize 320x200 -format '%k' info:)"
       test "$colors" -gt 100
     done
-    echo 'PASS: local battery map, spawned player, advancing snapshots and completed active draws for 30 seconds; screenshot review required before delivery.' | tee "$E/result.txt"
+    echo "PASS: local ${ET_LAB_CASE:-battery}, spawned player, advancing snapshots and completed active draws for 30 seconds; screenshot review required before delivery." | tee "$E/result.txt"
     exit 0
   fi
   sleep 1
