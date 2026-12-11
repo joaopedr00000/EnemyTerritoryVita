@@ -3,7 +3,7 @@
 #include <string.h>
 #include "vita_cleanup_policy.h"
 #define ROOT "ux0:/data/ETLegacy/"
-#define BUILD 25u
+#define BUILD 26u
 extern void VitaBootLog(const char *);
 static unsigned removed,errors,migrated;
 static unsigned long long reclaimed;

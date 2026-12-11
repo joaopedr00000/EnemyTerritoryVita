@@ -240,7 +240,7 @@ void VitaLogWrite(const char *path, const char *msg)
 void VitaBootLog(const char *stage);
 void Sys_Print( const char *msg )
 {
-	VitaLogWrite("ux0:/data/ETLegacy/engine-b025.log", msg);
+	VitaLogWrite("ux0:/data/ETLegacy/engine-b026.log", msg);
 	CON_Print( msg );
 }
 
@@ -557,8 +557,8 @@ main
 void VitaBootLog(const char *stage)
 {
     char msg[1200];
-    snprintf(msg, sizeof(msg), "B025: %s\n", stage);
-    VitaLogWrite("ux0:/data/ETLegacy/boot-b025.log", msg);
+    snprintf(msg, sizeof(msg), "B026: %s\n", stage);
+    VitaLogWrite("ux0:/data/ETLegacy/boot-b026.log", msg);
 }
 
 /* Same independent memory-pool query used by CelestiaVita. The figures
@@ -665,7 +665,7 @@ int main(int argc, char **argv) {
 	sceIoMkdir("ux0:data/ETLegacy", 0777);
     extern void VitaCleanupStartup(void);
     VitaCleanupStartup();
-    VitaLogWrite("ux0:/data/ETLegacy/engine-b025.log", "B025: new session\n");
+    VitaLogWrite("ux0:/data/ETLegacy/engine-b026.log", "B026: new session\n");
 	VitaBootLog("application started (UI-only static VM, 160 MiB heap, extended memory requested)");
     extern void VitaCleanupReport(void);
     VitaCleanupReport();

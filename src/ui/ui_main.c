@@ -68,6 +68,15 @@ static void UI_DoServerRefresh(void);
 static void UI_FeederSelection(int feederID, int index);
 static qboolean UI_FeederSelectionClick(itemDef_t *item);
 static void UI_BuildServerDisplayList(int force);
+#ifdef __PSP2__
+/* Server's getinfo "game" is the mod directory, not the hostname or
+ * the engine's generic gamename. Never guess compatibility from a title. */
+static qboolean UI_VitaLegacyServer(const char *info)
+{
+    const char *mod = Info_ValueForKey(info, "game");
+    return !Q_stricmp(mod, "legacy") || !Q_stricmp(mod, "legacyvita");
+}
+#endif
 static void UI_BuildServerStatus(qboolean force);
 static int QDECL UI_ServersQsortCompare(const void *arg1, const void *arg2);
 static int UI_MapCountByGameType(qboolean singlePlayer);
@@ -4681,6 +4690,15 @@ void UI_RunMenuScript(char **args)
 		{
 			if (uiInfo.serverStatus.currentServer >= 0 && uiInfo.serverStatus.currentServer < uiInfo.serverStatus.numDisplayServers)
 			{
+#ifdef __PSP2__
+                char serverInfo[MAX_STRING_CHARS];
+                trap_LAN_GetServerInfo(ui_netSource.integer, uiInfo.serverStatus.displayServers[uiInfo.serverStatus.currentServer], serverInfo, sizeof(serverInfo));
+                if (!UI_VitaLegacyServer(serverInfo)) {
+                    trap_Print("Vita: only confirmed Legacy servers may be selected. Refresh the list.\n");
+                    UI_BuildServerDisplayList(1);
+                    return;
+                }
+#endif
 				Menus_CloseAll();
 				trap_Cvar_Set("ui_connecting", "1");
 				trap_Cvar_Set("cg_thirdPerson", "0 ");
@@ -5945,7 +5963,11 @@ void UI_RunMenuScript(char **args)
 			trap_Cvar_Set("ui_browserShowTeamBalanced", "0");
 			trap_Cvar_Set("ui_browserShowHumans", "0");
 			trap_Cvar_Set("ui_browserMapFilterCheckBox", "0");
-			trap_Cvar_Set("ui_browserModFilter", "0");
+			#ifdef __PSP2__
+            trap_Cvar_Set("ui_browserModFilter", "1");
+#else
+            trap_Cvar_Set("ui_browserModFilter", "0");
+#endif
 			trap_Cvar_Set("ui_browserOssFilter", "0");
 		}
 		else if (Q_stricmp(name, "ResetInternet") == 0)
@@ -5961,7 +5983,11 @@ void UI_RunMenuScript(char **args)
 			trap_Cvar_Set("ui_browserShowTeamBalanced", "0");
 			trap_Cvar_Set("ui_browserShowHumans", "0");
 			trap_Cvar_Set("ui_browserMapFilterCheckBox", "0");
-			trap_Cvar_Set("ui_browserModFilter", "0");
+			#ifdef __PSP2__
+            trap_Cvar_Set("ui_browserModFilter", "1");
+#else
+            trap_Cvar_Set("ui_browserModFilter", "0");
+#endif
 			trap_Cvar_Set("ui_browserOssFilter", "0");
 		}
 		else if (Q_stricmp(name, "ResetFavorites") == 0)
@@ -5977,7 +6003,11 @@ void UI_RunMenuScript(char **args)
 			trap_Cvar_Set("ui_browserShowTeamBalanced", "0");
 			trap_Cvar_Set("ui_browserShowHumans", "0");
 			trap_Cvar_Set("ui_browserMapFilterCheckBox", "0");
-			trap_Cvar_Set("ui_browserModFilter", "0");
+			#ifdef __PSP2__
+            trap_Cvar_Set("ui_browserModFilter", "1");
+#else
+            trap_Cvar_Set("ui_browserModFilter", "0");
+#endif
 			trap_Cvar_Set("ui_browserOssFilter", "0");
 		}
 		else if (Q_stricmp(name, "ResetLocal") == 0)
@@ -5993,7 +6023,11 @@ void UI_RunMenuScript(char **args)
 			trap_Cvar_Set("ui_browserShowTeamBalanced", "0");
 			trap_Cvar_Set("ui_browserShowHumans", "0");
 			trap_Cvar_Set("ui_browserMapFilterCheckBox", "0");
-			trap_Cvar_Set("ui_browserModFilter", "0");
+			#ifdef __PSP2__
+            trap_Cvar_Set("ui_browserModFilter", "1");
+#else
+            trap_Cvar_Set("ui_browserModFilter", "0");
+#endif
 			trap_Cvar_Set("ui_browserOssFilter", "0");
 		}
 		else if (Q_stricmp(name, "SetFontScale") == 0)
@@ -6266,6 +6300,17 @@ static void UI_BuildServerDisplayList(int force)
 		if (ping > /*=*/ 0 || ui_netSource.integer == AS_FAVORITES)
 		{
 			trap_LAN_GetServerInfo(ui_netSource.integer, i, info, MAX_STRING_CHARS);
+#ifdef __PSP2__
+            /* Apply before counting or inserting, including favorites and LAN.
+             * Pending favorites remain eligible for ping, but are not shown
+             * until the server has positively identified itself as Legacy. */
+            if (ping <= 0 || !UI_VitaLegacyServer(info))
+            {
+                UI_RemoveServerFromDisplayList(i);
+                if (ping > 0) trap_LAN_MarkServerVisible(ui_netSource.integer, i, qfalse);
+                continue;
+            }
+#endif
 
 			clients                                  = atoi(Info_ValueForKey(info, "clients"));
 			maxClients                               = atoi(Info_ValueForKey(info, "sv_maxclients"));
@@ -6419,6 +6464,12 @@ static void UI_BuildServerDisplayList(int force)
 			}
 
 			trap_Cvar_Update(&ui_browserModFilter);
+#ifdef __PSP2__
+            if (ui_browserModFilter.integer != 1) {
+                trap_Cvar_Set("ui_browserModFilter", "1");
+                trap_Cvar_Update(&ui_browserModFilter);
+            }
+#endif
 			if (ui_browserModFilter.integer != 0)
 			{
 				// FIXME: some servers do not send gamename cvar in "getinfo" request -> parse them again with extended info(getstatus)
@@ -8086,6 +8137,8 @@ void UI_Init(int legacyClient, int clientVersion)
 
 	UI_RegisterCvars();
 #ifdef __PSP2__
+    trap_Cvar_Set("ui_browserModFilter", "1");
+    trap_Cvar_Update(&ui_browserModFilter);
     extern void VitaBootLog(const char *);
     VitaBootLog("UI cvars registered");
 #endif

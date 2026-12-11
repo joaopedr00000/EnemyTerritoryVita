@@ -706,6 +706,17 @@ void CL_Disconnect(qboolean showMainMenu)
         return;
     }
 #endif
+#ifdef __PSP2__
+    /* No game module or remote filesystem has been loaded yet.
+     * Retain the initialized menu for failed connection attempts. */
+    if (uivm && cls.rendererStarted && !cls.cgameStarted && !com_sv_running->integer &&
+        !Q_stricmp(Cvar_VariableString("fs_game"), DEFAULT_MODGAME)) {
+        cls.state = CA_DISCONNECTED;
+        Cvar_Set("ui_connecting", "0");
+        if (showMainMenu) VM_Call(uivm, UI_SET_ACTIVE_MENU, UIMENU_MAIN);
+        return;
+    }
+#endif
 	// don't try a restart if uivm is NULL, as we might be in the middle of a restart already
 	if (uivm && (cls.state > CA_DISCONNECTED
 #ifdef __PSP2__
@@ -1933,7 +1944,13 @@ void CL_ConnectionlessPacket(netadr_t from, msg_t *msg)
 	{
 		if (cls.state == CA_CHALLENGING && cls.challengeState == CA_CHALLENGING_INFO)
 		{
+			#ifdef __PSP2__
+            if (!NET_CompareAdr(from, clc.serverAddress)) return;
+#endif
 			CL_ServerInfoPacketCheck(from, msg);
+#ifdef __PSP2__
+            if (cls.state != CA_CHALLENGING) return;
+#endif
 			cls.challengeState = CA_CHALLENGING_REQUEST;
 			return;
 		}
@@ -3434,6 +3451,22 @@ void CL_ServerInfoPacketCheck(netadr_t from, msg_t *msg)
 		return;
 	}
 
+#ifdef __PSP2__
+    /* A direct IP connection may bypass the browser. Reject an explicitly
+     * incompatible mod before sending connect or changing any game files.
+     * Unknown mod replies are checked again against authoritative fs_game
+     * in CL_ParseGamestate, so old Legacy servers can still be reached by IP. */
+    {
+        const char *mod = Info_ValueForKey(infoString, "game");
+        if (*mod && Q_stricmp(mod, "legacy") && Q_stricmp(mod, DEFAULT_MODGAME)) {
+            Com_Printf("Vita: rejected non-Legacy server at getinfo: %s\n", mod);
+            CL_Disconnect(qtrue);
+            Cvar_Set("ui_connecting", "0");
+            Cvar_Set("com_errorMessage", "Only ET: Legacy servers are supported on Vita.");
+            return;
+        }
+    }
+#endif
 	// upon challenging we request server info to obtain user agent information
 	// btw, old clients dont store version in getinfoResponse body, however, all etl clients do
 	if (cls.state == CA_CHALLENGING && cls.challengeState == CA_CHALLENGING_INFO)
