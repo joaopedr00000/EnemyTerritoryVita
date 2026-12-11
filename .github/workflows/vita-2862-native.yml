@@ -83,6 +83,11 @@ jobs:
             echo 'engine: failed' >> "$report/build-status.txt"
             failed=1
           fi
+          for f in "$report"/ui.log "$report"/cgame.log "$report"/game.log "$report"/engine.log; do
+            echo "===== $(basename "$f") ====="
+            grep -E "error:|undefined reference|multiple definition|No rule" "$f" | sort -u || true
+          done > "$report/compiler-summary.txt"
+          cat "$report/build-status.txt"
           exit "$failed"
       - uses: actions/upload-artifact@v4
         if: always()

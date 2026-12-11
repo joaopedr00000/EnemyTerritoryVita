@@ -113,7 +113,12 @@ for kind in ["ui","cgame","game"]:
         if kind in ("ui","cgame"):
             s=s.replace("SHARED_SRC := ","SHARED_SRC := ../qcommon/i18n.c ",1)
         if kind=="cgame":
-            s=s.replace("$(wildcard $(dir)/*.c)","$(filter-out ./cg_camera.c,$(wildcard $(dir)/*.c))")
+            s=s.replace("SHARED_SRC := ","SHARED_SRC := ../ui/ui_shared.c ../ui/ui_parse.c ../ui/ui_script.c ../ui/ui_menu.c ../ui/ui_menuitem.c ",1)
+            s=s.replace("-DCGAME ","-DCGAME -DFEATURE_EDV ",1)
+            s=s.replace("vpath %.c ../qcommon ../qcommon/json ../game lib","vpath %.c ../qcommon ../qcommon/json ../game ../ui lib")
+        if kind=="game":
+            s=s.replace("SHARED_SRC := ","SHARED_SRC := ../../vendor/sha-1/sha1.c ",1)
+            s=s.replace("vpath %.c ../qcommon ../qcommon/json ../game lib","vpath %.c ../qcommon ../qcommon/json ../game ../../vendor/sha-1 lib")
         return s
     edit(path,module)
 # The native libc import macro must not expand the modern entity free callback.
@@ -156,5 +161,53 @@ change("src/psp2/sys_psp2.c","Sys_RandomBytes(byte *string, int len)","Sys_Rando
 edit("src/psp2/sys_main.c",lambda s:re.sub(r'intptr_t \(QDECL \*\*entryPoint\)\(intptr_t, \.\.\.\)',"VM_EntryPoint_t *entryPoint",s).replace("*entryPoint = vita_ui_vmMain;", "*entryPoint = (VM_EntryPoint_t)vita_ui_vmMain;"))
 # The engine must not build the Unix socket backend alongside the Vita one.
 edit("Makefile",lambda s:s.replace("src/qcommon/dl_main_android.c","src/qcommon/net_ip.c src/qcommon/dl_main_android.c",1).replace("src/qcommon/i18n.c $(wildcard src/qcommon/i18n_*.c) ","").replace("-DFEATURE_RENDERER_GLES","-DBUNDLED_MINIZIP -DFEATURE_RENDERER_GLES",1))
+
+
+# Finish all declarations and link dependencies reported by the ARM build.
+# Close partial platform hunks at the actual modern allocator boundaries.
+for p, marker in [("src/qcommon/common.c","\tmainzone = calloc(s_zoneTotal, 1);"),("src/qcommon/common.c","\ts_hunkData = calloc(s_hunkTotal + 31, 1);")]:
+    def close_budget(s):
+        i=s.index(marker)
+        if not s[:i].rstrip().endswith("#endif"):
+            s=s[:i]+"#endif /* __PSP2__ budget */\n"+s[i:]
+        return s
+    edit(p,close_budget)
+# The UI asset exception is restricted to the existing read-only whitelist;
+# server-owned gameplay files still follow the official pure search paths.
+edit("src/qcommon/files.c",lambda s:s if "static searchpath_t vita_ui_assets;" in s else replace(s,"static searchpath_t *fs_searchpaths;","static searchpath_t *fs_searchpaths;\n#ifdef __PSP2__\nstatic searchpath_t vita_ui_assets;\nstatic pack_t *FS_LoadZipFile(const char *zipfile,const char *basename);\nstatic void FS_FreePak(pack_t *thepak);\nextern qboolean VM_VitaUIActive(void);\n#endif"))
+# Preserve the current-VM scoped UI asset check, including nested calls and
+# longjmp reset, rather than treating every filesystem request as UI.
+p="src/qcommon/vm.c"
+def vm_scope(s):
+    if "qboolean VM_VitaUIActive(void)" not in s:
+        s=replace(s,"vm_t *currentVM = NULL;","vm_t *currentVM = NULL;\n#ifdef __PSP2__\nstatic qboolean vita_ui_active;\nqboolean VM_VitaUIActive(void) { return vita_ui_active; }\nvoid VM_VitaUIReset(void) { vita_ui_active=qfalse; }\n#endif")
+    if "vita_ui_active = !Q_stricmp(vm->name" not in s:
+        s=replace(s,"intptr_t QDECL VM_CallFunc(vm_t *vm, int callNum, ...)\n{","intptr_t QDECL VM_CallFunc(vm_t *vm, int callNum, ...)\n{\n#ifdef __PSP2__\n qboolean oldUI=vita_ui_active;\n#endif")
+        s=replace(s,"lastVM    = vm;","lastVM    = vm;\n#ifdef __PSP2__\n vita_ui_active=!Q_stricmp(vm->name,\"ui\");\n#endif")
+        i=s.index("intptr_t QDECL VM_CallFunc(")
+        j=s.index("\treturn r;",i)
+        s=s[:j]+"#ifdef __PSP2__\n vita_ui_active=oldUI;\n#endif\n"+s[j:]
+    return s
+edit(p,vm_scope)
+# Reuse the existing download watchdog, not a rewritten wire protocol.
+def old_file(path):
+    return git("show",port+":"+path,check=True).stdout
+p="src/client/cl_main.c"
+def download_watch(s):
+    if "static void VitaDownloadWatch(void)" in s: return s
+    oldsrc=old_file(p)
+    i=oldsrc.index("#ifdef __PSP2__\nstatic int vitaDlLastTime")
+    j=oldsrc.index("void CL_Frame(int msec)",i)
+    return replace(s,"void CL_Frame(int msec)",oldsrc[i:j]+"void CL_Frame(int msec)")
+edit(p,download_watch)
+# Match the modern renderer callback ABI; retain existing hardware setup.
+change("src/psp2/psp2_glimp.c","GLimp_Init(glconfig_t *glConfig, windowContext_t *context)","GLimp_Init(glconfig_t *glConfig, const char *glConfigString)")
+change("src/psp2/sys_main.c",'fprintf( stdout, Q3_VERSION " client \\n" );','fprintf(stdout, "%s client\\n", Q3_VERSION);')
+# VitaGL lacks the GLES automatic mipmap parameter. Upload the base level
+# then ask VitaGL to generate the actual mip chain.
+edit("src/rendererGLES/tr_image.c",lambda s:s.replace("\tglTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, (mipmap) ? GL_TRUE : GL_FALSE);","#ifndef __PSP2__\n\tglTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, (mipmap) ? GL_TRUE : GL_FALSE);\n#endif").replace("\t*pUploadWidth  = scaled_width;","#ifdef __PSP2__\n if (mipmap) glGenerateMipmap(GL_TEXTURE_2D);\n#endif\n\t*pUploadWidth  = scaled_width;"))
+edit("src/rendererGLES/tr_main.c",lambda s:s.replace("\tglHint(GL_FOG_HINT, curfog->hint);","#ifndef __PSP2__\n\tglHint(GL_FOG_HINT, curfog->hint);\n#endif"))
+# The modern filesystem and server use the upstream SHA1 implementation.
+edit("Makefile",lambda s:s.replace("$(CFILES:.c=.o)","$(CFILES:.c=.o) vendor/sha-1/sha1.o",1))
 
 print("Imported",len(applied),"Vita hunks; pending",len(rejected),"reconciliation; skipped",len(skipped),"nonplatform hunks.")
