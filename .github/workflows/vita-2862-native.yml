@@ -102,7 +102,7 @@ jobs:
           git rev-parse HEAD > "$GITHUB_WORKSPACE/modern-symbols/commit.txt"
       - uses: actions/upload-artifact@v4
         with:
-          name: B029-exact-debug-symbols
+          name: B030-exact-debug-symbols
           path: modern-symbols/
           if-no-files-found: error
       - name: Package experimental 2.86.2 Vita VPK
@@ -115,7 +115,7 @@ jobs:
           cp src/game/qagame.suprx out/modules/qagame.mp.arm.suprx
           arm-vita-eabi-size vitaET.elf.unstripped.elf src/cgame/cgame.elf.unstripped.elf src/game/qagame.elf.unstripped.elf | tee "$GITHUB_WORKSPACE/modern-report/memory-budget.txt"
           vita-make-fself -s vitaET.velf out/eboot.bin
-          vita-mksfoex -s TITLE_ID=WETLEGACY -s APP_VER=00.29 -d ATTRIBUTE2=12 "Enemy Territory Vita" out/param.sfo
+          vita-mksfoex -s TITLE_ID=WETLEGACY -s APP_VER=00.30 -d ATTRIBUTE2=12 "Enemy Territory Vita" out/param.sfo
           cp include/version_generated.h etmain/ui/version_generated.h
           (cd etmain && zip -q -r ../out/legacy/pak3_vita.pk3 .)
           zip -q -j out/legacy/pak3_vita.pk3 out/modules/cgame.mp.arm.suprx
@@ -126,15 +126,15 @@ jobs:
             -a out/modules/cgame.mp.arm.suprx=modules/cgame.mp.arm.suprx \
             -a out/modules/qagame.mp.arm.suprx=modules/qagame.mp.arm.suprx \
             -a out/legacy/pak3_vita.pk3=legacy/pak3_vita.pk3 \
-            out/EnemyTerritoryVita-2.86.2-B029.vpk
-          unzip -tq out/EnemyTerritoryVita-2.86.2-B029.vpk
+            out/EnemyTerritoryVita-2.86.2-B030.vpk
+          unzip -tq out/EnemyTerritoryVita-2.86.2-B030.vpk
           for entry in eboot.bin legacy/pak3_vita.pk3 modules/cgame.mp.arm.suprx modules/qagame.mp.arm.suprx; do
-            unzip -p out/EnemyTerritoryVita-2.86.2-B029.vpk "$entry" > out/verify.bin
+            unzip -p out/EnemyTerritoryVita-2.86.2-B030.vpk "$entry" > out/verify.bin
             test -s out/verify.bin
           done
-          python3 tools/verify-vita-memory.py out/EnemyTerritoryVita-2.86.2-B029.vpk
+          python3 tools/verify-vita-memory.py out/EnemyTerritoryVita-2.86.2-B030.vpk
           mkdir -p "$GITHUB_WORKSPACE/modern-vpk"
-          cp out/EnemyTerritoryVita-2.86.2-B029.vpk "$GITHUB_WORKSPACE/modern-vpk/"
+          cp out/EnemyTerritoryVita-2.86.2-B030.vpk "$GITHUB_WORKSPACE/modern-vpk/"
           git rev-parse HEAD > "$GITHUB_WORKSPACE/modern-vpk/commit.txt"
           printf '%s\n' 'Experimental upstream 2.86.2 port. Keep original pak0.pk3, pak1.pk3, pak2.pk3 and existing Legacy resources in ux0:data/ETLegacy/. Compilation and archive verification only; boot, pure server authentication, gameplay and performance are not yet validated. No official-client identity spoofing. Requires libshacccg.suprx.' > "$GITHUB_WORKSPACE/modern-vpk/INSTALL.txt"
           cd "$GITHUB_WORKSPACE/modern-vpk"
@@ -142,7 +142,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: B029-2.86.2-experimental-VPK
+          name: B030-2.86.2-experimental-VPK
           path: modern-vpk/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -151,3 +151,41 @@ jobs:
           name: modern-vita-integration-report
           path: modern-report/
           if-no-files-found: error
+
+  laboratory:
+    needs: import-and-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [boot, ime, battery, radar, goldrush, radar-pure, reconnect, soak]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: B030-2.86.2-experimental-VPK
+          path: lab/input
+      - name: Verify exact candidate checksum
+        run: cd lab/input && sha256sum -c SHA256SUMS
+      - name: Run isolated Vita3K case
+        run: |
+          docker run --rm -e ET_LAB_PROFILE=1 -e ET_LAB_CASE=${{ matrix.case }} -v "$PWD:/work" -w /work archlinux:latest bash -lc 'pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth xorg-xdpyinfo xdotool imagemagick mesa-utils mesa vulkan-swrast vulkan-tools qt6-base qt6-multimedia qt6-svg ffmpeg sdl3 unzip curl openssl && bash tools/vita2862/lab.sh lab/input/EnemyTerritoryVita-2.86.2-B030.vpk'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: B030-lab-${{ matrix.case }}-evidence
+          path: lab/evidence/
+          if-no-files-found: warn
+  laboratory-gate:
+    needs: [import-and-build, laboratory]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Refuse to certify incomplete or failed laboratory
+        run: |
+          echo 'Build: ${{ needs.import-and-build.result }}'
+          echo 'Laboratory: ${{ needs.laboratory.result }}'
+          test '${{ needs.import-and-build.result }}' = success
+          test '${{ needs.laboratory.result }}' = success
+          echo 'All automated emulator cases passed. Hardware, online pure acceptance, actual IME text entry, download and device performance remain independent gates.'

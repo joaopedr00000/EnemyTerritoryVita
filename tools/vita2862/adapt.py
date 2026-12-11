@@ -537,4 +537,118 @@ edit("src/rendererGLES/tr_image.c",lambda s:s.replace("gl_filter_min = modes[i].
 edit("src/psp2/sys_main.c",lambda s:s.replace("B028","B029").replace("b028","b029"))
 edit("src/cgame/cg_main.c",lambda s:replace(s,'\tCG_RegisterPlayerClasses();','\tCG_RegisterPlayerClasses();\n\tCG_Printf("Vita: class registration returned\\n");'))
 
+
+# B030 laboratory: restore the native text-edit bridge lost when UI was split
+# into ui_menu/ui_script/ui_menuitem in upstream 2.86.2.
+edit("src/ui/ui_main.c",lambda s:replace(s,"void UI_KeyEvent(int key, qboolean down)\n{",'''#if defined(__PSP2__) && defined(VITA_BUILTIN_VM)
+extern int VitaIMEOpen(const char *,const char *,int,int);
+int UI_VitaOpenField(itemDef_t *field)
+{
+    char initial[MAX_STRING_CHARS];
+    editFieldDef_t *edit;
+    if (!field || !field->cvar || !TEXTFIELD(field->type)) return 0;
+    edit=(editFieldDef_t *)field->typeData;
+    trap_Cvar_VariableStringBuffer(field->cvar,initial,sizeof(initial));
+    if (!VitaIMEOpen(field->cvar,initial,edit?edit->maxChars:255,
+                     field->type==ITEM_TYPE_NUMERICFIELD)) return 0;
+    CLEAR_EDITITEM();
+    return 1;
+}
+#endif
+void UI_KeyEvent(int key, qboolean down)
+{'''))
+edit("src/ui/ui_main.c",lambda s:replace(s,"\t\t\tMenu_HandleKey(menu, key, down);",'''#if defined(__PSP2__) && defined(VITA_BUILTIN_VM)
+            if (down && g_editingField && g_editItem &&
+                (key==K_ENTER || (key==K_MOUSE1 &&
+                 Rect_ContainsPoint(&g_editItem->window.rect,uiInfo.uiDC.cursorx,uiInfo.uiDC.cursory))) &&
+                UI_VitaOpenField(g_editItem)) return;
+#endif
+            Menu_HandleKey(menu,key,down);
+#if defined(__PSP2__) && defined(VITA_BUILTIN_VM)
+            if (down && (key==K_ENTER || key==K_MOUSE1) && g_editingField && g_editItem)
+                UI_VitaOpenField(g_editItem);
+#endif'''))
+edit("src/ui/ui_script.c",lambda s:replace(s,"\t\t\tg_editItem          = editItem;",'''\t\t\tg_editItem          = editItem;
+#if defined(__PSP2__) && defined(VITA_BUILTIN_VM)
+            if (editItem->cvar && !Q_stricmp(editItem->cvar,"ui_connectToIPAddress")) {
+                extern int UI_VitaOpenField(itemDef_t *);
+                UI_VitaOpenField(editItem);
+            }
+#endif'''))
+# The real menu is exercised by its ordinary onOpen script. No mock IME
+# result or artificial success marker is injected.
+edit("src/ui/ui_main.c",lambda s:replace(s,"\tuiInfo.uiDC.frameTime = realtime - uiInfo.uiDC.realTime;",'''#if defined(__PSP2__) && defined(VITA_BUILTIN_VM)
+    if (trap_Cvar_VariableValue("vita_lab_ime")==1.f) {
+        trap_Cvar_Set("vita_lab_ime","0");
+        Menus_ActivateByName("playonline_connecttoip",qtrue);
+    }
+#endif
+\tuiInfo.uiDC.frameTime = realtime - uiInfo.uiDC.realTime;'''))
+# Fix the renderer alignment warning on the actual vector member, not just
+# the enclosing allocation. Explicitly retain aligned ARM storage.
+edit("src/rendererGLES/tr_local.h",lambda s:replace(s,"\tvec4_t xyz[SHADER_MAX_INDEXES];","\tvec4_t xyz[SHADER_MAX_INDEXES] __attribute__((aligned(16)));"))
+# Explicitly attach instrumentation to the current upstream draw function.
+# A success marker requires live spawned snapshots AND completed draws.
+p="src/client/cl_cgame.c"
+def lab_cgame(s):
+    anchor="\tVM_Call(cgvm, CG_DRAW_ACTIVE_FRAME, cl.serverTime, 0, clc.demo.playing);"
+    if "GAMEPLAY: spawned player, advancing snapshots and active draws for 10 seconds" not in s:
+        s=replace(s,anchor,anchor+'''
+#ifdef __PSP2__
+    { static int start=-1,last=-1,count=0,windows=0;
+      if (cls.state==CA_ACTIVE && cl.snap.valid && !clc.demo.playing &&
+          cl.snap.ps.pm_type==PM_NORMAL && cl.snap.ps.stats[STAT_HEALTH]>0) {
+          if(start<0 || cl.snap.serverTime<last) {start=cl.snap.serverTime;count=0;}
+          if(cl.snap.serverTime>last) ++count;
+          last=cl.snap.serverTime;
+          if(count>=20 && last-start>=10000) {
+              extern void VitaBootLog(const char *);
+              extern void VitaMemoryLog(const char *);
+              VitaBootLog("GAMEPLAY: spawned player, advancing snapshots and active draws for 10 seconds");
+              VitaMemoryLog("gameplay window");
+              start=last;count=0;++windows;
+              if(windows==3 && Cvar_VariableIntegerValue("vita_lab_reconnect")==1) {
+                  Cvar_Set("vita_lab_reconnect","0");
+                  VitaBootLog("LAB: disconnect and second map requested");
+                  Cbuf_AddText("disconnect\\nset sv_pure 0\\nset activeAction \\"team b 1 0 0\\"\\nmap radar\\n");
+              }
+          }
+      } else {start=-1;last=-1;count=0;}
+    }
+#endif''')
+    anchor="\tVM_Call(cgvm, CG_INIT, clc.serverMessageSequence, clc.lastExecutedServerCommand, clc.clientNum, clc.demo.playing, qtrue, (clc.demo.playing ? &dpi : 0), ETLEGACY_VERSION_INT);"
+    if 'VitaBootLog("CG_INIT returned")' not in s:
+        s=replace(s,anchor,anchor+'\n#ifdef __PSP2__\n    {extern void VitaBootLog(const char *);VitaBootLog("CG_INIT returned");}\n#endif')
+    return s
+edit(p,lab_cgame)
+# Whitelisted local fixture only; no user-supplied commands or public server
+# connection. No fixture is ever included inside the normal VPK.
+def lab_start(s):
+    i=s.index("    SceUID lab = sceIoOpen(")
+    j=s.index('\tVitaBootLog("entering frame loop");',i)
+    return s[:i]+'''    SceUID lab = sceIoOpen("ux0:data/ETLegacy/vita3k-match.test", SCE_O_RDONLY, 0);
+    if (lab >= 0) {
+        char mode[32]={0};
+        sceIoRead(lab,mode,sizeof(mode)-1);
+        sceIoClose(lab);
+        sceIoRemove("ux0:data/ETLegacy/vita3k-match.test");
+        if (!strcmp(mode,"ime")) {
+            VitaBootLog("LAB: opening real connect-to-IP menu");
+            Cvar_Set("vita_lab_ime","1");
+        } else {
+            const char *map=!strcmp(mode,"radar") || !strcmp(mode,"radar-pure")?"radar":!strcmp(mode,"goldrush") || !strcmp(mode,"reconnect")?"goldrush":"battery";
+            char cmd[512],stage[96];
+            int pure=!strcmp(mode,"radar-pure");
+            if(!strcmp(mode,"reconnect")) Cvar_Set("vita_lab_reconnect","1");
+            snprintf(stage,sizeof(stage),"LAB: local %s pure=%d requested",map,pure);
+            VitaBootLog(stage);
+            snprintf(cmd,sizeof(cmd),"set fs_game legacy\\nset sv_pure %d\\nset g_gametype 2\\nset g_warmup 0\\nset g_doWarmup 0\\nset g_teamForceBalance 0\\nset sv_maxclients 4\\nset activeAction \\"team b 1 0 0\\"\\nmap %s\\n",pure,map);
+            Cbuf_AddText(cmd);
+        }
+    }
+'''+s[j:]
+edit("src/psp2/sys_main.c",lab_start)
+edit("src/psp2/sys_main.c",lambda s:s.replace("B029","B030").replace("b029","b030"))
+edit("src/psp2/vita_cleanup.c",lambda s:s.replace("#define BUILD 26u","#define BUILD 30u").replace("app0:/legacyvita/pak3_vita.pk3","app0:/legacy/pak3_vita.pk3"))
+
 print("Imported",len(applied),"Vita hunks; pending",len(rejected),"reconciliation; skipped",len(skipped),"nonplatform hunks.")
