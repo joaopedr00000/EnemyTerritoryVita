@@ -209,7 +209,7 @@ change("qcommon/vm.c", "return currentVM->systemCall( args );", """#ifdef __PSP2
         return 0;
     }
     /* Limit synchronous trace I/O to startup; preserve normal execution. */
-    if (wetTrace < 18000 && !Q_stricmp(owner->name,"ui")) {
+    if (wetTrace < 256 && !Q_stricmp(owner->name,"ui") && (arg == 24 || arg == 72 || arg == 73 || arg == 74 || arg == 75)) {
         Com_sprintf(line,sizeof(line),"UI syscall %d enter",arg);
         WetBootLog(line);
         ++wetTrace;
@@ -448,3 +448,34 @@ change("botlib/l_script.c", "script = (script_t *) buffer;\n\tmemset( script, 0,
 #endif
     memset( script, 0, sizeof( script_t ) );
     strcpy( script->filename, name );""")
+
+# O019: physical console O018 last completed sliderBar registration.
+# Avoid I/O for each cvar, key binding, or image operation; keep paired
+# shader and parser entry/exit markers and original UI functionality.
+for file in ("renderer/tr_image.c","renderer/tr_shader.c"):
+    p=src/file
+    lines=p.read_bytes().splitlines(keepends=True)
+    # Remove only diagnostic printf statements, not any graphics operations.
+    markers=(b"VITA: image load ",b"VITA: image load returned ",b"VITA: image create ",b"VITA: image created ",b"VITA: base texture upload ")
+    p.write_bytes(b"".join(line for line in lines if not (b"ri.Printf(PRINT_ALL," in line and any(m in line for m in markers))))
+change("ui/ui_main.c", "\tAssetCache();", """#ifdef __PSP2__
+    trap_Print("VITA: AssetCache begin\\n");
+#endif
+    AssetCache();
+#ifdef __PSP2__
+    trap_Print("VITA: AssetCache done\\n");
+#endif""")
+change("ui/ui_main.c", "uiInfo.uiDC.Assets.sliderThumb = trap_R_RegisterShaderNoMip( ASSET_SLIDER_THUMB );", """#ifdef __PSP2__
+    trap_Print("VITA: sliderThumb begin\\n");
+#endif
+    uiInfo.uiDC.Assets.sliderThumb = trap_R_RegisterShaderNoMip( ASSET_SLIDER_THUMB );
+#ifdef __PSP2__
+    trap_Print("VITA: sliderThumb done\\n");
+#endif""")
+change("ui/ui_main.c", "UI_LoadMenus( \"ui/menus.txt\", qfalse );", """#ifdef __PSP2__
+    trap_Print("VITA: original menus begin\\n");
+#endif
+    UI_LoadMenus( "ui/menus.txt", qfalse );
+#ifdef __PSP2__
+    trap_Print("VITA: original menus done\\n");
+#endif""")

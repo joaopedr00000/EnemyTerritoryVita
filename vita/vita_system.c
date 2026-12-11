@@ -17,9 +17,15 @@ int Sys_Milliseconds(void) {
     if (!bootTime) bootTime=now;
     return (int)((now-bootTime)/1000);
 }
+/* Keep the engine log open instead of opening/closing the SD file for
+ * every Com_Printf. Writes stay immediate for hang diagnostics. */
+static SceUID wetEngineLog=-1;
 void Sys_Print(const char *msg) {
-    SceUID fd=sceIoOpen(WET_DATA_ROOT "/engine.log",SCE_O_WRONLY|SCE_O_CREAT|SCE_O_APPEND,0666);
-    if(fd>=0){sceIoWrite(fd,msg,strlen(msg));sceIoClose(fd);}
+    if(wetEngineLog<0)
+        wetEngineLog=sceIoOpen(WET_DATA_ROOT "/engine.log",SCE_O_WRONLY|SCE_O_CREAT|SCE_O_APPEND,0666);
+    if(wetEngineLog>=0 && sceIoWrite(wetEngineLog,msg,strlen(msg))<0){
+        sceIoClose(wetEngineLog);wetEngineLog=-1;
+    }
 }
 void Sys_Error(const char *fmt,...) {
     char s[2048];va_list ap;va_start(ap,fmt);Q_vsnprintf(s,sizeof(s),fmt,ap);va_end(ap);
@@ -130,6 +136,7 @@ static int EngineThread(SceSize argc,void *arg){
     Sys_DefaultInstallPath();
     sceIoRemove(WET_DATA_ROOT "/boot.log");sceIoRemove(WET_DATA_ROOT "/engine.log");
     WetBootLog("ORIGINAL: starting engine");
+    WetBootLog("ORIGINAL: build O019");
     char cmd[]="+set com_hunkMegs 64 +set com_zoneMegs 24 +set com_soundMegs 8 +set r_cache 1 +set r_cacheShaders 1 +set r_cacheModels 0 +set r_mode 3 +set r_smp 0 +set r_fullscreen 1 +set r_picmip 1 +set r_texturebits 32 +set r_ext_compressed_textures 0 +set r_clampToEdge 1 +set vm_cgame 0 +set vm_game 0 +set vm_ui 0";
     Com_Init(cmd);NET_Init();
     WetBootLog("ORIGINAL: engine initialized");
