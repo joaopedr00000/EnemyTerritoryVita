@@ -131,8 +131,11 @@ static qboolean BG_RAG_ParseError(int handle, const char *format, ...)
 static qboolean BG_RAG_ParseAnimation(int handle, animation_t *animation)
 {
 	int i;
+	float fps;
+	pc_token_t next;
 
 	animation->flags = 0;
+	animation->priority = 0;
 
 	if (!PC_Int_Parse(handle, &animation->firstFrame))
 	{
@@ -149,18 +152,13 @@ static qboolean BG_RAG_ParseAnimation(int handle, animation_t *animation)
 		return BG_RAG_ParseError(handle, "expected looping integer");
 	}
 
-	if (!PC_Int_Parse(handle, &i))
+	if (!PC_Float_Parse(handle, &fps) || !(fps >= 0.0f && fps <= 1000.0f))
 	{
-		return BG_RAG_ParseError(handle, "expected fps integer");
+		return BG_RAG_ParseError(handle, "invalid animation fps");
 	}
-
-	if (i == 0)
-	{
-		i = 1;
-	}
-
-	animation->frameLerp   = (int)(1000 / (float)i);
-	animation->initialLerp = (int)(1000 / (float)i);
+	if (fps == 0.0f) fps = 1.0f;
+	animation->frameLerp = (int)(1000.0f / fps);
+	animation->initialLerp = animation->frameLerp;
 
 	if (!PC_Int_Parse(handle, &animation->moveSpeed))
 	{
@@ -180,6 +178,19 @@ static qboolean BG_RAG_ParseAnimation(int handle, animation_t *animation)
 	if (i == 1)
 	{
 		animation->flags |= ANIMFL_REVERSED;
+	}
+
+	/* Legacy 2.86.x appends a priority column; old groups have seven
+	 * numeric fields. Preserve the next animation name/closing brace. */
+	if (trap_PC_ReadToken(handle, &next))
+	{
+		if (next.type == TT_NUMBER)
+		{
+			if (next.intvalue < 0 || next.intvalue > 255)
+				return BG_RAG_ParseError(handle, "invalid animation priority");
+			animation->priority = next.intvalue;
+		}
+		else trap_PC_UnReadToken(handle);
 	}
 
 	// calculate the duration
@@ -280,6 +291,8 @@ static qboolean BG_RAG_ParseAnimFile(int handle, animModelInfo_t *animModelInfo)
 			return qfalse;
 		}
 
+		if (animModelInfo->numAnimations >= MAX_MODEL_ANIMATIONS)
+			return BG_RAG_ParseError(handle, "animation group exceeds model capacity");
 		animModelInfo->animations[animModelInfo->numAnimations] = animation;
 		animModelInfo->numAnimations++;
 	}

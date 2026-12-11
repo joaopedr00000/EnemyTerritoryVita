@@ -21,11 +21,22 @@ jobs:
           mkdir -p migration-report
           target=fdb40f8706b4e5081bf721cdc5726b2791a6e1f9
           git rev-parse HEAD > migration-report/vita-base.txt
+          git fetch --no-tags https://github.com/etlegacy/etlegacy.git refs/tags/v2.86.2 refs/tags/v2.76:refs/tags/etl-migration-base
           git fetch --no-tags https://github.com/etlegacy/etlegacy.git refs/tags/v2.86.2
           actual=$(git rev-parse 'FETCH_HEAD^{commit}')
           printf '%s\n' "$actual" > migration-report/upstream.txt
           test "$actual" = "$target"
-          common=$(git merge-base HEAD "$target") || { echo 'No shared history; manual port required' > migration-report/result.txt; exit 1; }
+          # The Vita fork has an imported history. Use the pinned 2.76
+          # snapshot as an explicit approximate three-way base if needed.
+          if ! common=$(git merge-base HEAD "$target"); then
+            common=$(git rev-parse 'refs/tags/etl-migration-base^{commit}')
+            test "$common" = cf0ea440074b548c695553ba854a92f363666722
+            git config user.name 'ET Legacy migration laboratory'
+            git config user.email 'migration@users.noreply.github.com'
+            port=$(git commit-tree "$(git rev-parse HEAD^{tree})" -p "$common" -m 'Vita imported tree, approximate 2.76 base')
+            git checkout --detach "$port"
+            echo 'Approximate upstream 2.76 tree used; all conflicts require explicit reconciliation.' > migration-report/base-mode.txt
+          fi
           printf '%s\n' "$common" > migration-report/common-base.txt
           git diff --stat "$common" HEAD > migration-report/vita-changes.txt
           git diff --stat "$common" "$target" > migration-report/upstream-changes.txt

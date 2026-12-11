@@ -1648,6 +1648,7 @@ typedef struct animation_s
 	int initialLerp;               ///< msec to get to first frame
 	int moveSpeed;
 	int animBlend;                 ///< take this long to blend to next anim
+	int priority;                  ///< modern animation group priority (parsed; legacy transition rules unchanged)
 
 	// derived
 	int duration;

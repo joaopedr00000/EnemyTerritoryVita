@@ -574,10 +574,20 @@ static qboolean CG_ReadHudFile(const char *filename)
 		return qfalse;
 	}
 
-	if (!trap_PC_ReadToken(handle, &token) || Q_stricmp(token.string, "hudDef"))
+	if (!trap_PC_ReadToken(handle, &token))
+		return CG_HUD_ParseError(handle, "empty HUD file");
+#ifdef __PSP2__
+	/* JSON v5 HUDs need the upstream component/anchor system. Keep the
+	 * existing compiled default HUDs rather than treating JSON as 2.76 text. */
+	if (!Q_stricmp(token.string, "{"))
 	{
-		return CG_HUD_ParseError(handle, "expected 'hudDef'");
+		trap_PC_FreeSource(handle);
+		Com_Printf("Vita: modern JSON HUD detected; using compiled Legacy HUD defaults\n");
+		return qtrue;
 	}
+#endif
+	if (Q_stricmp(token.string, "hudDef"))
+		return CG_HUD_ParseError(handle, "expected 'hudDef'");
 
 	if (!trap_PC_ReadToken(handle, &token) || Q_stricmp(token.string, "{"))
 	{

@@ -1784,6 +1784,17 @@ static qboolean CG_RW_ParseClient(int handle, weaponInfo_t *weaponInfo)
 				return CG_RW_ParseError(handle, "expected impactSoundVolume value");
 			}
 		}
+		else if (!Q_stricmp(token.string, "reviveLowerHeight"))
+		{
+			if (!PC_Float_Parse(handle, &weaponInfo->reviveLowerHeight))
+				return CG_RW_ParseError(handle, "expected reviveLowerHeight value");
+		}
+		else if (!Q_stricmp(token.string, "impactDurationCoeff"))
+		{
+			if (!PC_Float_Parse(handle, &weaponInfo->impactDurationCoeff) ||
+			    !(weaponInfo->impactDurationCoeff >= 0.0f && weaponInfo->impactDurationCoeff <= 100.0f))
+				return CG_RW_ParseError(handle, "invalid impactDurationCoeff value");
+		}
 		else if (!Q_stricmp(token.string, "impactMarkRadius"))
 		{
 			if (!PC_Float_Parse(handle, &weaponInfo->impactMarkRadius))
@@ -1948,6 +1959,7 @@ void CG_RegisterWeapon(int weaponNum, qboolean force)
 
 	Com_Memset(weaponInfo, 0, sizeof(*weaponInfo));
 	weaponInfo->registered = qtrue;
+	weaponInfo->impactDurationCoeff = -1.0f; /* retain original effect durations for old assets */
 
 	/*for( item = bg_itemlist + 1 ; item->classname ; item++ ) {
 	    if( item->giType == IT_WEAPON && item->giTag == weaponNum ) {
@@ -5800,7 +5812,10 @@ void CG_MissileHitWall(int weapon, int missileEffect, vec3_t origin, vec3_t dir,
 	mark   = cg_weapons[weapon].impactMark[soundSurfaceIndex];
 	radius = cg_weapons[weapon].impactMarkRadius;
 
-	cg_weapons[weapon].impactFunc(weapon, missileEffect, origin, dir, surfFlags, &radius, &markDuration);
+	if (cg_weapons[weapon].impactFunc)
+		cg_weapons[weapon].impactFunc(weapon, missileEffect, origin, dir, surfFlags, &radius, &markDuration);
+	if (cg_weapons[weapon].impactDurationCoeff >= 0.0f)
+		markDuration = (int)(cg_markTime.integer * cg_weapons[weapon].impactDurationCoeff);
 
 	// no mark found for given surface, force using default one if exist
 	if (!mark)

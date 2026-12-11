@@ -847,6 +847,8 @@ typedef struct weaponInfo_s
 	int impactSoundRange;
 	int impactSoundVolume;
 	float impactMarkRadius;
+	float impactDurationCoeff;
+	float reviveLowerHeight;
 	sfxHandle_t impactMark[W_MAX_SND_SURF];
 	weaponSounds_t impactSound[W_MAX_SND_SURF];
 	void (*impactFunc)(int weapon, int missileEffect, vec3_t origin, vec3_t dir, int surfFlags, float *radius, int *markDuration);

@@ -240,7 +240,7 @@ void VitaLogWrite(const char *path, const char *msg)
 void VitaBootLog(const char *stage);
 void Sys_Print( const char *msg )
 {
-	VitaLogWrite("ux0:/data/ETLegacy/engine-b020.log", msg);
+	VitaLogWrite("ux0:/data/ETLegacy/engine-b021.log", msg);
 	CON_Print( msg );
 }
 
@@ -557,8 +557,8 @@ main
 void VitaBootLog(const char *stage)
 {
     char msg[1200];
-    snprintf(msg, sizeof(msg), "B020: %s\n", stage);
-    VitaLogWrite("ux0:/data/ETLegacy/boot-b020.log", msg);
+    snprintf(msg, sizeof(msg), "B021: %s\n", stage);
+    VitaLogWrite("ux0:/data/ETLegacy/boot-b021.log", msg);
 }
 
 /* Same independent memory-pool query used by CelestiaVita. The figures
@@ -616,15 +616,37 @@ int wolfet_main(SceSize argc, void *argv)
     }
 	VitaBootLog("entering frame loop");
 	unsigned int frames = 0;
+	unsigned int frameTotal = 0, frameMax = 0, frameOver33 = 0;
+	int previousFrame = Sys_Milliseconds();
 	while( 1 )
 	{
 		// Prevent screen power-off
 		sceKernelPowerTick(0);
 		
 		Com_Frame( );
+		int now = Sys_Milliseconds();
+		unsigned int elapsed = (unsigned int)(now - previousFrame);
+		previousFrame = now;
+		frameTotal += elapsed;
+		if (elapsed > frameMax) frameMax = elapsed;
+		if (elapsed > 33) ++frameOver33;
 		if (++frames == 1) { VitaBootLog("first frame returned"); VitaMemoryLog("first frame"); }
         if (frames % 1800 == 0) VitaMemoryLog("steady state");
-        if (frames % 300 == 0) { char msg[96]; snprintf(msg,sizeof(msg),"frame heartbeat frames=%u ms=%d",frames,Sys_Milliseconds()); VitaBootLog(msg); }
+        if (frames % 300 == 0) {
+            char msg[240];
+            snprintf(msg,sizeof(msg),"frame heartbeat frames=%u ms=%d",frames,now);
+            VitaBootLog(msg);
+            SceKernelThreadInfo info;
+            memset(&info, 0, sizeof(info));
+            info.size = sizeof(info);
+            if (sceKernelGetThreadInfo(sceKernelGetThreadId(), &info) >= 0)
+                snprintf(msg,sizeof(msg),"workload window avg_ms=%.2f max_ms=%u over33=%u engine_last_cpu=%d affinity=0x%x migrations=%d",
+                    frameTotal/300.0, frameMax, frameOver33, info.lastExecutedCpuId, info.currentCpuAffinityMask, info.changeCpuCount);
+            else
+                snprintf(msg,sizeof(msg),"workload window avg_ms=%.2f max_ms=%u over33=%u",frameTotal/300.0,frameMax,frameOver33);
+            VitaBootLog(msg);
+            frameTotal = frameMax = frameOver33 = 0;
+        }
 	}
 
 	return 0;
@@ -636,7 +658,7 @@ int main(int argc, char **argv) {
 	sceIoMkdir("ux0:data/ETLegacy", 0777);
     extern void VitaCleanupStartup(void);
     VitaCleanupStartup();
-    VitaLogWrite("ux0:/data/ETLegacy/engine-b020.log", "B020: new session\n");
+    VitaLogWrite("ux0:/data/ETLegacy/engine-b021.log", "B021: new session\n");
 	VitaBootLog("application started (UI-only static VM, 160 MiB heap, extended memory requested)");
     extern void VitaCleanupReport(void);
     VitaCleanupReport();

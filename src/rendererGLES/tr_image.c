@@ -33,6 +33,11 @@
  */
 
 #include "tr_local.h"
+#ifdef __PSP2__
+#include <psp2/kernel/threadmgr.h>
+#include <psp2/kernel/cpu.h>
+#include <psp2/kernel/processmgr.h>
+#endif
 
 static byte          s_intensitytable[256];
 static unsigned char s_gammatable[256];
@@ -276,14 +281,55 @@ void R_ImageList_f(void)
  * @param[in] outwidth
  * @param[in] outheight
  */
+static void ResampleRows(unsigned *in, int inwidth, int inheight, unsigned *out,
+                          int outwidth, int outheight, const unsigned *p1, const unsigned *p2,
+                          int first, int last)
+{
+	int i, j;
+	unsigned *inrow, *inrow2;
+	byte *pix1, *pix2, *pix3, *pix4;
+	out += first * outwidth;
+	for (i = first ; i < last ; i++, out += outwidth)
+	{
+		inrow  = in + inwidth * (int)((i + 0.25) * inheight / outheight);
+		inrow2 = in + inwidth * (int)((i + 0.75) * inheight / outheight);
+		//frac   = fracstep >> 1;   // FIXME: never read
+		for (j = 0 ; j < outwidth ; j++)
+		{
+			pix1                   = (byte *)inrow + p1[j];
+			pix2                   = (byte *)inrow + p2[j];
+			pix3                   = (byte *)inrow2 + p1[j];
+			pix4                   = (byte *)inrow2 + p2[j];
+			((byte *)(out + j))[0] = (pix1[0] + pix2[0] + pix3[0] + pix4[0]) >> 2;
+			((byte *)(out + j))[1] = (pix1[1] + pix2[1] + pix3[1] + pix4[1]) >> 2;
+			((byte *)(out + j))[2] = (pix1[2] + pix2[2] + pix3[2] + pix4[2]) >> 2;
+			((byte *)(out + j))[3] = (pix1[3] + pix2[3] + pix3[3] + pix4[3]) >> 2;
+		}
+	}
+}
+
+#ifdef __PSP2__
+typedef struct {
+	unsigned *in, *out;
+	int iw, ih, ow, oh, first, last;
+	const unsigned *p1, *p2;
+} VitaResampleJob;
+
+static int VitaResampleWorker(SceSize args, void *argp)
+{
+	const VitaResampleJob *job = (const VitaResampleJob *)argp;
+	ResampleRows(job->in, job->iw, job->ih, job->out, job->ow, job->oh,
+	             job->p1, job->p2, job->first, job->last);
+	return 0;
+}
+#endif
+
 static void ResampleTexture(unsigned *in, int inwidth, int inheight, unsigned *out,
                             int outwidth, int outheight)
 {
-	int      i, j;
-	unsigned *inrow, *inrow2;
+	int i;
 	unsigned frac, fracstep;
 	unsigned p1[2048], p2[2048];
-	byte     *pix1, *pix2, *pix3, *pix4;
 
 	if (outwidth > 2048)
 	{
@@ -310,23 +356,30 @@ static void ResampleTexture(unsigned *in, int inwidth, int inheight, unsigned *o
 		frac += fracstep;
 	}
 
-	for (i = 0 ; i < outheight ; i++, out += outwidth)
+	#ifdef __PSP2__
+	/* Independent scanlines: no GL, FS, zone or engine calls in worker.
+	 * Large jobs only; otherwise dispatch overhead exceeds the gain. */
+	if (outheight >= 32 && outwidth * outheight >= 256 * 1024 &&
+	    Cvar_VariableIntegerValue("r_vitaParallelTextures"))
 	{
-		inrow  = in + inwidth * (int)((i + 0.25) * inheight / outheight);
-		inrow2 = in + inwidth * (int)((i + 0.75) * inheight / outheight);
-		//frac   = fracstep >> 1;   // FIXME: never read
-		for (j = 0 ; j < outwidth ; j++)
+		VitaResampleJob job = { in, out, inwidth, inheight, outwidth, outheight,
+		                        outheight / 2, outheight, p1, p2 };
+		SceUID tid = sceKernelCreateThread("ET texture rows", VitaResampleWorker,
+		                                  0x50, 0x10000, 0, SCE_KERNEL_CPU_MASK_USER_1, NULL);
+		if (tid >= 0)
 		{
-			pix1                   = (byte *)inrow + p1[j];
-			pix2                   = (byte *)inrow + p2[j];
-			pix3                   = (byte *)inrow2 + p1[j];
-			pix4                   = (byte *)inrow2 + p2[j];
-			((byte *)(out + j))[0] = (pix1[0] + pix2[0] + pix3[0] + pix4[0]) >> 2;
-			((byte *)(out + j))[1] = (pix1[1] + pix2[1] + pix3[1] + pix4[1]) >> 2;
-			((byte *)(out + j))[2] = (pix1[2] + pix2[2] + pix3[2] + pix4[2]) >> 2;
-			((byte *)(out + j))[3] = (pix1[3] + pix2[3] + pix3[3] + pix4[3]) >> 2;
+			if (sceKernelStartThread(tid, sizeof(job), &job) >= 0)
+			{
+				ResampleRows(in, inwidth, inheight, out, outwidth, outheight, p1, p2, 0, job.first);
+				sceKernelWaitThreadEnd(tid, NULL, NULL);
+				sceKernelDeleteThread(tid);
+				return;
+			}
+			sceKernelDeleteThread(tid);
 		}
 	}
+	#endif
+	ResampleRows(in, inwidth, inheight, out, outwidth, outheight, p1, p2, 0, outheight);
 }
 
 /**

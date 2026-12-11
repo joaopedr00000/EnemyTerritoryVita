@@ -183,6 +183,8 @@ static void GLimp_InitCvars(void)
 	// Old modes (these are used by the UI code)
 	Cvar_Get("r_oldFullscreen", "", CVAR_ARCHIVE);
 	Cvar_Get("r_oldMode", "", CVAR_ARCHIVE);
+	Cvar_Get("r_vitaParallelTextures", "1", CVAR_ARCHIVE);
+	Cvar_Get("r_vitaCdramReserve", "8", CVAR_ARCHIVE | CVAR_LATCH);
 }
 
 extern void VitaBootLog(const char *stage);
@@ -212,8 +214,14 @@ void GLimp_Init(glconfig_t *glConfig, windowContext_t *context)
 	if (!inited){
 		/* Leave 96 MiB of user memory for on-demand native VM loading.
          * Keep the CDRAM and contiguous reserves for native dialogs. */
+        int reserve = Cvar_VariableIntegerValue("r_vitaCdramReserve");
+        if (reserve < 8) reserve = 8;
+        if (reserve > 24) reserve = 24;
+        char memmsg[80];
+        snprintf(memmsg, sizeof(memmsg), "CDRAM reserve requested: %d MiB", reserve);
+        VitaBootLog(memmsg);
         vglInitWithCustomThreshold(0x10000, glConfig->vidWidth, glConfig->vidHeight,
-            96*1024*1024, 8*1024*1024, 8*1024*1024,
+            96*1024*1024, reserve*1024*1024, 8*1024*1024,
             0x7fffffff, SCE_GXM_MULTISAMPLE_2X);
 		Ren_Print("vitaGL initialized successfully!\n");
 		VitaBootLog("vitaGL context initialized (MSAA 2x)");

@@ -466,6 +466,10 @@ void Com_Quit_f(void)
 #endif
 		CL_Shutdown();
 		Com_Shutdown(qfalse);
+#ifdef __PSP2__
+		if (com_pidfile && com_pidfile->string[0] && FS_FileExists(com_pidfile->string))
+			FS_Delete(com_pidfile->string);
+#endif
 		FS_Shutdown(qtrue);
 	}
 	Sys_Quit();
@@ -2682,7 +2686,7 @@ void Com_SetRecommended()
  */
 qboolean Com_CheckProfile(void)
 {
-	fileHandle_t f;
+	fileHandle_t f = 0;
 	char         f_data[32] = { 0 };
 	int          f_pid;
 #ifdef __PSP2__
@@ -2909,7 +2913,12 @@ void Com_Init(char *commandLine)
 			// check existing pid file and make sure it's ok
 			if (!Com_CheckProfile())
 			{
-#if !defined(DEDICATED) && !defined(LEGACY_DEBUG)
+#if defined(__PSP2__)
+				/* Closing through LiveArea can leave a marker even on a healthy
+				 * run. Preserve the profile; users can reset settings explicitly. */
+				Com_Printf("Vita: previous session marker found; preserving profile settings\n");
+				test = qfalse;
+#elif !defined(DEDICATED) && !defined(LEGACY_DEBUG)
 				test = Sys_Dialog(DT_YES_NO, "ET:L crashed last time it was running. Do you want to reset settings to default values?\n\nNote:\nIf you are running several client instances ensure a different value\nof CVAR fs_homepath is set for each client.\nOtherwise the same profile path is used which may cause other side effects.", "Reset settings") == DR_YES;
 #else
 				test = qfalse;
