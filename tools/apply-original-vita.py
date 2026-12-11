@@ -209,7 +209,7 @@ change("qcommon/vm.c", "return currentVM->systemCall( args );", """#ifdef __PSP2
         return 0;
     }
     /* Limit synchronous trace I/O to startup; preserve normal execution. */
-    if (wetTrace < 256 && !Q_stricmp(owner->name,"ui") && (arg == 24 || arg == 72 || arg == 73 || arg == 74 || arg == 75)) {
+    if (wetTrace < 128 && !Q_stricmp(owner->name,"ui") && (arg == 72 || arg == 73 || arg == 74 || arg == 75) && Cvar_VariableIntegerValue("developer")) {
         Com_sprintf(line,sizeof(line),"UI syscall %d enter",arg);
         WetBootLog(line);
         ++wetTrace;
@@ -479,3 +479,62 @@ change("ui/ui_main.c", "UI_LoadMenus( \"ui/menus.txt\", qfalse );", """#ifdef __
 #ifdef __PSP2__
     trap_Print("VITA: original menus done\\n");
 #endif""")
+
+# O020: reuse Legacy hardware input/IME bridge while keeping original game UI.
+change("client/cl_input.c", "void CL_MouseEvent( int dx, int dy, int time ) {", """void CL_MouseEvent( int dx, int dy, int time ) {
+#ifdef __PSP2__
+    if (dx <= -10000 && dx >= -20000 && dy >= 0 && dy <= 10000) {
+        if ((cls.keyCatchers & KEYCATCH_UI) && uivm)
+            VM_Call(uivm, UI_MOUSE_EVENT, dx, dy);
+        return;
+    }
+#endif""")
+change("ui/ui_main.c", "void _UI_MouseEvent( int dx, int dy ) {", """void _UI_MouseEvent( int dx, int dy ) {
+#ifdef __PSP2__
+    if (dx <= -10000 && dx >= -20000 && dy >= 0 && dy <= 10000) {
+        uiInfo.uiDC.cursorx = SCREEN_WIDTH * (-10000-dx) / 10000;
+        uiInfo.uiDC.cursory = SCREEN_HEIGHT * dy / 10000;
+        if (Menu_Count() > 0) Display_MouseMove(NULL,uiInfo.uiDC.cursorx,uiInfo.uiDC.cursory);
+        return;
+    }
+#endif""")
+# Native keyboard is launched only for the existing edit-field activation
+# paths. Leave original UI editing available when the dialog cannot open.
+change("ui/ui_shared.c", "void Script_Abort( itemDef_t *item, qboolean *bAbort, char **args ) {", """void Script_Abort( itemDef_t *item, qboolean *bAbort, char **args ) {""")
+p=src/"ui/ui_shared.c"
+s=p.read_bytes()
+anchor=b"g_editingField = qtrue;"
+if s.count(anchor)!=3: raise RuntimeError("Unexpected original edit-field activation count")
+# Bridge defined before first use, with the original field's byte limit.
+first=s.index(b"void Script_")
+helper=b"""#ifdef __PSP2__
+extern int VitaIMEOpen(const char *,const char *,int,int);
+static qboolean WetOpenEditField(itemDef_t *field) {
+    char initial[1024];
+    editFieldDef_t *edit;
+    if (!field || !field->cvar || !*field->cvar) return qfalse;
+    edit=(editFieldDef_t*)field->typeData;
+    DC->getCVarString(field->cvar,initial,sizeof(initial));
+    return VitaIMEOpen(field->cvar,initial,edit ? edit->maxChars : 0,field->type==ITEM_TYPE_NUMERICFIELD) ? qtrue : qfalse;
+}
+#endif
+"""
+# Place helper after DC declaration, before script functions.
+s=s[:first]+helper+s[first:]
+for field in (b"editItem",b"item"):
+    a=b"g_editingField = qtrue;\n"+(b"\t\t\t" if field==b"editItem" else b"\t\t\t\t")+b"g_editItem = "+field+b";"
+    # whitespace differs between pointer and Enter paths; use regex.
+import re
+s,n=re.subn(rb"g_editingField = qtrue;\s+g_editItem = (editItem|item);",lambda m: b"""#ifdef __PSP2__
+                    if (WetOpenEditField("""+m.group(1)+b""")) { g_editingField=qfalse; g_editItem=NULL; return; }
+#endif
+                    """+m.group(0),s)
+if n!=3: raise RuntimeError("Unexpected edit field activation anchors")
+p.write_bytes(s)
+# Keep startup timing checkpoints but disable per-resource diagnostics
+# except the narrowly targeted slider trace.
+p=src/"client/cl_ui.c"
+s=p.read_bytes()
+s=s.replace(b'Com_Printf("VITA: UI shader %s\\n",name);',b'if (Cvar_VariableIntegerValue("developer")) Com_Printf("VITA: UI shader %s\\n",name);')
+s=s.replace(b'Com_Printf("VITA: UI shader done %d\\n",result);',b'if (Cvar_VariableIntegerValue("developer")) Com_Printf("VITA: UI shader done %d\\n",result);')
+p.write_bytes(s)

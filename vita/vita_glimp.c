@@ -35,7 +35,8 @@ void GLimp_Init(void)
     qglUnlockArraysEXT=NULL;
 }
 void GLimp_Shutdown(void) { /* context stays alive through vid_restart */ }
-void GLimp_EndFrame(void) { vglSwapBuffers(GL_FALSE); }
+extern int VitaIMEActive(void);
+void GLimp_EndFrame(void) { vglSwapBuffers(VitaIMEActive() ? GL_TRUE : GL_FALSE); }
 void GLimp_SetGamma(unsigned char red[256],unsigned char green[256],unsigned char blue[256]) {(void)red;(void)green;(void)blue;}
 void GLimp_LogComment(char *s) {(void)s;}
 qboolean GLimp_SpawnRenderThread(void (*fn)(void)) {(void)fn; return qfalse;}
