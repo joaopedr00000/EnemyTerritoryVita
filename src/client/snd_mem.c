@@ -52,6 +52,9 @@ static sndBuffer *buffer    = NULL;
 static sndBuffer *freelist  = NULL;
 static int       inUse      = 0;
 static int       totalInUse = 0;
+#ifdef __PSP2__
+static int vitaSoundChunks;
+#endif
 
 short *sfxScratchBuffer  = NULL;
 sfx_t *sfxScratchPointer = NULL;
@@ -75,6 +78,11 @@ redo:
 	if (freelist == NULL)
 	{
 		S_FreeOldestSound();
+#ifdef __PSP2__
+		/* A failed eviction must never spin forever. Normal Vita PCM loads
+		 * reserve their complete chunk budget before writing any samples. */
+		if (!freelist) Com_Error(ERR_DROP, "Vita sound cache exhausted: no reclaimable chunks");
+#endif
 		goto redo;
 	}
 
@@ -123,6 +131,9 @@ void SND_setup(void)
 	}
 	sfxScratchPointer = NULL;
 
+#ifdef __PSP2__
+	vitaSoundChunks = scs;
+#endif
 	inUse = scs * sizeof(sndBuffer);
 	p     = buffer;
 	q     = p + scs;
@@ -169,8 +180,14 @@ static int ResampleSfx(sfx_t *sfx, int channels, int inrate, int inwidth, int sa
 
 	for (i = 0 ; i < outcount ; i++)
 	{
+#ifdef __PSP2__
+		srcsample = (int)(((long long)i * inrate) / dma.speed);
+		if (srcsample >= samples) srcsample = samples - 1;
+		srcsample *= channels;
+#else
 		srcsample   = samplefrac >> 8;
 		samplefrac += fracstep;
+#endif
 
 		for (j = 0 ; j < channels ; j++)
 		{
@@ -295,6 +312,53 @@ qboolean S_LoadSound(sfx_t *sfx)
 		Com_DPrintf(S_COLOR_YELLOW "WARNING: %s is not a 11kHz, 22kHz nor 44kHz audio file. It has sample rate %i\n", sfx->soundName, info.rate);
 	}
 
+#ifdef __PSP2__
+	/* Native backend uses PCM. Validate decoded metadata and reserve all
+	 * chunks before resampling. Avoid the unused scratch allocation (and
+	 * the old fixed 2x bound, unsafe for 11 kHz -> 48 kHz audio). */
+	{
+		double count;
+		int chunks, before;
+		if (info.rate <= 0 || dma.speed <= 0 || info.samples <= 0 ||
+		    info.channels < 1 || info.channels > 2 ||
+		    (info.width != 1 && info.width != 2) || info.dataofs < 0 ||
+		    (long long)info.samples * info.channels * info.width > info.size)
+			goto rejected;
+		count = (double)info.samples / ((float)info.rate / dma.speed);
+		if (!(count >= 1.0 && count <= (double)vitaSoundChunks * SND_CHUNK_SIZE / info.channels))
+			goto rejected;
+		chunks = ((int)count * info.channels + SND_CHUNK_SIZE - 1) / SND_CHUNK_SIZE;
+		/* Reload may already own chunks. Return them before reserving again. */
+		while (sfx->soundData) {
+			sndBuffer *old = sfx->soundData;
+			sfx->soundData = old->next;
+			SND_Com_Dealloc(old);
+		}
+		sfx->inMemory = qfalse;
+		while (inUse / (int)sizeof(sndBuffer) < chunks) {
+			before = inUse;
+			S_FreeOldestSound();
+			if (inUse <= before) goto rejected;
+		}
+		sfx->soundCompressed = qfalse;
+		sfx->soundCompressionMethod = 0;
+		sfx->lastTimeUsed = Sys_Milliseconds();
+		sfx->soundLength = ResampleSfx(sfx, info.channels, info.rate, info.width, info.samples, data + info.dataofs, qfalse);
+		sfx->soundChannels = info.channels;
+		Hunk_FreeTempMemory(data);
+		return qtrue;
+rejected:
+		Com_Printf("Vita: sound skipped (invalid format or cache capacity): %s\n", sfx->soundName);
+		while (sfx->soundData) {
+			sndBuffer *old = sfx->soundData;
+			sfx->soundData = old->next;
+			SND_Com_Dealloc(old);
+		}
+		sfx->soundLength = 0;
+		Hunk_FreeTempMemory(data);
+		return qfalse;
+	}
+#endif
 	samples = Hunk_AllocateTempMemory(info.channels * info.samples * sizeof(short) * 2);
 
 	sfx->lastTimeUsed = Sys_Milliseconds() + 1;

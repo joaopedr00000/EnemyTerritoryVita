@@ -520,6 +520,10 @@ void S_Base_BeginRegistration(void)
 void S_memoryLoad(sfx_t *sfx)
 {
 	// load the sound file
+#ifdef __PSP2__
+	 sfx->defaultSound = qfalse;
+	 sfx->inMemory = qfalse;
+#endif
 	if (!S_LoadSound(sfx))
 	{
 		sfx->defaultSound = qtrue;
@@ -649,6 +653,9 @@ void S_Base_StartSoundEx(vec3_t origin, int entnum, int entchannel, sfxHandle_t 
 	{
 		S_memoryLoad(sfx);
 	}
+#ifdef __PSP2__
+	if (!sfx->soundData || sfx->soundLength <= 0) return;
+#endif
 
 	if (s_show->integer == 1)
 	{
@@ -958,10 +965,14 @@ void S_Base_AddLoopingSound(const vec3_t origin, const vec3_t velocity, int rang
 		S_memoryLoad(sfx);
 	}
 
+#ifdef __PSP2__
+	if (!sfx->soundData || sfx->soundLength <= 0) return;
+#else
 	if (!sfx->soundLength)
 	{
 		Com_Error(ERR_DROP, "%s has length 0", sfx->soundName);
 	}
+#endif
 
 	VectorCopy(origin, loopSounds[numLoopSounds].origin);
 	VectorCopy(velocity, loopSounds[numLoopSounds].velocity);
@@ -1075,10 +1086,14 @@ void S_Base_AddRealLoopingSound(const vec3_t origin, const vec3_t velocity, int 
 		S_memoryLoad(sfx);
 	}
 
+#ifdef __PSP2__
+	if (!sfx->soundData || sfx->soundLength <= 0) return;
+#else
 	if (!sfx->soundLength)
 	{
 		Com_Error(ERR_DROP, "%s has length 0", sfx->soundName);
 	}
+#endif
 
 	VectorCopy(origin, loopSounds[numLoopSounds].origin);
 	VectorCopy(velocity, loopSounds[numLoopSounds].velocity);
@@ -2250,13 +2265,22 @@ void S_FreeOldestSound(void)
 	for (i = 1 ; i < numSfx ; i++)
 	{
 		sfx = &knownSfx[i];
+#ifdef __PSP2__
+		/* Empty/default/evicted entries do not release a single chunk.
+		 * Select a real victim even if all sounds were used this tick. */
+		if (sfx->inMemory && sfx->soundData && (!used || sfx->lastTimeUsed < oldest))
+#else
 		if (sfx->inMemory && sfx->lastTimeUsed < oldest)
+#endif
 		{
 			used   = i;
 			oldest = sfx->lastTimeUsed;
 		}
 	}
 
+#ifdef __PSP2__
+	if (!used) return; /* preserve default handle 0; caller handles no progress */
+#endif
 	sfx = &knownSfx[used];
 
 	Com_DPrintf("S_FreeOldestSound: freeing sound %s\n", sfx->soundName);
