@@ -54,10 +54,24 @@ void WetImportLegacyControls(void){
     if(Cvar_VariableIntegerValue("vita_legacy_bindings_imported"))return;
     int count=ImportFile(WET_DATA_ROOT "/legacy-controls.cfg");
     if(count){Cvar_Set("vita_legacy_bindings_imported","1");return;}
-    const char *profile=Cvar_VariableString("cl_profile");
-    if(SafeProfile(profile)){
-        const char *roots[]={"ux0:data/ETLegacy/legacy","ux0:data/ETLegacy/etmain"};
-        for(unsigned i=0;i<sizeof(roots)/sizeof(roots[0])&&!count;++i){
+    char selected[64];
+    Q_strncpyz(selected,Cvar_VariableString("cl_profile"),sizeof(selected));
+    const char *roots[]={"ux0:data/ETLegacy/legacy","ux0:data/ETLegacy/etmain"};
+    for(unsigned i=0;i<sizeof(roots)/sizeof(roots[0])&&!count;++i){
+        if(SafeProfile(selected)){
+            Com_sprintf(path,sizeof(path),"%s/profiles/%s/etconfig.cfg",roots[i],selected);
+            count=ImportFile(path);
+        }
+        if(!count){
+            char line[256];
+            Com_sprintf(path,sizeof(path),"%s/profiles/defaultprofile.dat",roots[i]);
+            FILE *fp=fopen(path,"r");
+            if(!fp)continue;
+            char *got=fgets(line,sizeof(line),fp);fclose(fp);
+            if(!got)continue;
+            Cmd_TokenizeString(line);
+            if(Cmd_Argc()!=1||!SafeProfile(Cmd_Argv(0)))continue;
+            char profile[64];Q_strncpyz(profile,Cmd_Argv(0),sizeof(profile));
             Com_sprintf(path,sizeof(path),"%s/profiles/%s/etconfig.cfg",roots[i],profile);
             count=ImportFile(path);
         }

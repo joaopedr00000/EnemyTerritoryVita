@@ -545,7 +545,7 @@ p=src/"client/cl_keys.c"
 s=p.read_bytes()
 anchor=b'{"AUX1", K_AUX1},'
 if s.count(anchor)<1: raise RuntimeError("Missing original AUX key names")
-labels=b"""{"CROSS", K_AUX1},
+labels=b"""{"CROSS", K_MOUSE1},
     {"CIRCLE", K_AUX2},
     {"SQUARE", K_AUX3},
     {"TRIANGLE", K_AUX4},
@@ -621,3 +621,11 @@ change("client/cl_ui.c", "case UI_SET_PBSVSTATUS:\n\t\treturn 0;", """case UI_SE
         Cvar_Set("sv_punkbuster","0");
 #endif
         return 0;""")
+
+# X physically emits K_MOUSE1 in gameplay (same as B017). Show CROSS in
+# the binding UI and accept old names without leaving a dead AUX1 binding.
+change("client/cl_keys.c", "static char tinystr[5];\n\tint i, j;", """static char tinystr[5];
+    int i, j;
+#ifdef __PSP2__
+    if(keynum==K_MOUSE1) return "CROSS";
+#endif""")
