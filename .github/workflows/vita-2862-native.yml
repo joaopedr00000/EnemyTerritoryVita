@@ -1,0 +1,72 @@
+name: Vita 2.86.2 native migration
+on:
+  push:
+    branches: [vita-2862-bootstrap]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import-and-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Import verified upstream and integrate console platform
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export repo_bootstrap="$(git rev-parse HEAD)"
+          bash tools/vita2862/import.sh "$RUNNER_TEMP/modern" "$GITHUB_WORKSPACE/modern-report"
+          cd "$RUNNER_TEMP/modern"
+          if git ls-remote --exit-code --heads origin vita-2.86.2 >/dev/null; then
+            echo 'Modern branch already exists; refusing to overwrite' >&2
+            exit 1
+          fi
+          git push origin HEAD:refs/heads/vita-2.86.2
+      - name: Install VitaSDK and build dependencies
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git curl xz-utils zip
+          curl -fsSL https://github.com/vitasdk/vdpm/releases/latest/download/bootstrap-vitasdk.sh -o /tmp/bootstrap-vitasdk.sh
+          bash /tmp/bootstrap-vitasdk.sh
+          export PATH="/home/runner/vitasdk/bin:$PATH"
+          echo "/home/runner/vitasdk/bin" >> "$GITHUB_PATH"
+          for pkg in zlib libpng libjpeg-turbo libogg libvorbis speexdsp mpg123 zstd curl taihen SceShaccCgExt vitaShaRK libmathneon vitaGL cjson; do
+            vdpm "$pkg"
+          done
+      - name: Compile modern ARM modules and engine independently
+        shell: bash
+        run: |
+          set -uo pipefail
+          cd "$RUNNER_TEMP/modern"
+          python3 tools/vita2862/build-version.py
+          cp include/version_generated.h "$GITHUB_WORKSPACE/modern-report/"
+          export VITASDK=/home/runner/vitasdk
+          report="$GITHUB_WORKSPACE/modern-report"
+          failed=0
+          for dir in ui cgame game; do
+            if make -C "src/$dir" -k -j4 2>&1 | tee "$report/$dir.log"; then
+              echo "$dir: compiled" >> "$report/build-status.txt"
+            else
+              echo "$dir: failed" >> "$report/build-status.txt"
+              failed=1
+            fi
+            rm -f src/psp2/psp2_dll_hacks.o
+          done
+          if make -k -j4 vitaET.velf 2>&1 | tee "$report/engine.log"; then
+            echo 'engine: compiled' >> "$report/build-status.txt"
+          else
+            echo 'engine: failed' >> "$report/build-status.txt"
+            failed=1
+          fi
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: modern-vita-integration-report
+          path: modern-report/
+          if-no-files-found: error
