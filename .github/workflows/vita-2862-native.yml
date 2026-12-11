@@ -4,7 +4,7 @@ on:
     branches: [vita-2862-bootstrap]
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
   import-and-build:
     runs-on: ubuntu-24.04
@@ -20,11 +20,11 @@ jobs:
           export repo_bootstrap="$(git rev-parse HEAD)"
           bash tools/vita2862/import.sh "$RUNNER_TEMP/modern" "$GITHUB_WORKSPACE/modern-report"
           cd "$RUNNER_TEMP/modern"
-          if git ls-remote --exit-code --heads origin vita-2.86.2 >/dev/null; then
-            echo 'Modern branch already exists; refusing to overwrite' >&2
-            exit 1
-          fi
-          git push origin HEAD:refs/heads/vita-2.86.2
+          # Preserve the imported commit as a portable bundle without asking
+          # the Actions token to publish upstream workflow files.
+          git branch vita-2862-candidate HEAD
+          git bundle create "$GITHUB_WORKSPACE/modern-report/vita-2862-candidate.bundle" vita-2862-candidate ^fdb40f8706b4e5081bf721cdc5726b2791a6e1f9
+          git bundle verify "$GITHUB_WORKSPACE/modern-report/vita-2862-candidate.bundle"
       - name: Install VitaSDK and build dependencies
         shell: bash
         run: |
@@ -49,7 +49,12 @@ jobs:
           report="$GITHUB_WORKSPACE/modern-report"
           failed=0
           for dir in ui cgame game; do
-            if make -C "src/$dir" -k -j4 2>&1 | tee "$report/$dir.log"; then
+            if [ "$dir" = ui ]; then
+              args=(BUILTIN=1 builtin)
+            else
+              args=()
+            fi
+            if make -C "src/$dir" -k -j4 "${args[@]}" 2>&1 | tee "$report/$dir.log"; then
               echo "$dir: compiled" >> "$report/build-status.txt"
             else
               echo "$dir: failed" >> "$report/build-status.txt"
@@ -57,7 +62,7 @@ jobs:
             fi
             rm -f src/psp2/psp2_dll_hacks.o
           done
-          if make -k -j4 vitaET.velf 2>&1 | tee "$report/engine.log"; then
+          if make -k -j4 BUILTIN_VM_OBJS=src/ui/ui.builtin.o vitaET.velf 2>&1 | tee "$report/engine.log"; then
             echo 'engine: compiled' >> "$report/build-status.txt"
           else
             echo 'engine: failed' >> "$report/build-status.txt"
