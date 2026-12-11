@@ -1146,6 +1146,24 @@ static qboolean CG_RW_ParseViewType(int handle, weaponInfo_t *weaponInfo, modelV
 
 			weaponInfo->flashModel[viewType] = trap_R_RegisterModel(filename);
 		}
+		else if (!Q_stricmp(token.string, "dynFov90"))
+		{
+			if (!PC_Vec_Parse(handle, &weaponInfo->dynFov90)) return CG_RW_ParseError(handle, "expected dynFov90 vector");
+		}
+		else if (!Q_stricmp(token.string, "dynFov120"))
+		{
+			if (!PC_Vec_Parse(handle, &weaponInfo->dynFov120)) return CG_RW_ParseError(handle, "expected dynFov120 vector");
+		}
+		else if (!Q_stricmp(token.string, "flashScale"))
+		{
+			if (!PC_Float_Parse(handle, &weaponInfo->vitaFlashScale[viewType])) return CG_RW_ParseError(handle, "expected flashScale");
+		}
+		else if (!Q_stricmp(token.string, "ejectBrassOffset"))
+		{
+			vec3_t offset;
+			if (!PC_Vec_Parse(handle, &offset)) return CG_RW_ParseError(handle, "expected ejectBrassOffset vector");
+			if (viewType == W_TP_MODEL || !VectorLength(weaponInfo->ejectBrassOffset)) VectorCopy(offset, weaponInfo->ejectBrassOffset);
+		}
 		else if (!Q_stricmp(token.string, "weaponLink"))
 		{
 			if (!CG_RW_ParseWeaponLink(handle, weaponInfo, viewType))
@@ -1805,6 +1823,22 @@ static qboolean CG_RW_ParseClient(int handle, weaponInfo_t *weaponInfo)
 				return CG_RW_ParseError(handle, "expected impactMarkRadius value");
 			}
 		}
+		else if (!Q_stricmp(token.string, "impactMarkMaxRange"))
+		{
+			if (!PC_Int_Parse(handle, &weaponInfo->impactMarkMaxRange)) return CG_RW_ParseError(handle, "expected impactMarkMaxRange");
+		}
+		else if (!Q_stricmp(token.string, "impactParticle"))
+		{
+			if (!PC_String_ParseNoAlloc(handle, filename, sizeof(filename))) return CG_RW_ParseError(handle, "expected impactParticle filename");
+			/* Compatibility bridge: use existing equivalent effect functions. */
+			if (!Q_stricmp(filename, "particles/bullet.particle")) weaponInfo->impactFunc = CG_BulletImpact;
+			else if (!Q_stricmp(filename, "particles/melee.particle")) weaponInfo->impactFunc = CG_MeleeImpact;
+			else if (!Q_stricmp(filename, "particles/small_explosion.particle")) weaponInfo->impactFunc = CG_SmallExplosionImpact;
+			else if (!Q_stricmp(filename, "particles/big_explosion.particle")) weaponInfo->impactFunc = CG_BigExplosionImpact;
+			else if (!Q_stricmp(filename, "particles/dynamite.particle")) weaponInfo->impactFunc = CG_DynamiteExplosionImpact;
+			else if (!Q_stricmp(filename, "particles/mortar.particle")) weaponInfo->impactFunc = CG_MapMortarImpact;
+			else CG_Printf("Vita: unsupported modern particle effect %s (legacy fallback)\n", filename);
+		}
 		else if (!Q_stricmp(token.string, "impactFunction"))
 		{
 			if (!PC_String_ParseNoAlloc(handle, filename, sizeof(filename)))
@@ -1962,6 +1996,7 @@ void CG_RegisterWeapon(int weaponNum, qboolean force)
 
 	Com_Memset(weaponInfo, 0, sizeof(*weaponInfo));
 	weaponInfo->registered = qtrue;
+	weaponInfo->impactMarkMaxRange = -1;
 	weaponInfo->impactDurationCoeff = -1.0f; /* retain original effect durations for old assets */
 
 	/*for( item = bg_itemlist + 1 ; item->classname ; item++ ) {
@@ -3022,6 +3057,13 @@ void CG_AddPlayerWeapon(refEntity_t *parent, playerState_t *ps, centity_t *cent)
 		CG_PositionRotatedEntityOnTag(&flash, &gun, "tag_flash");
 	}
 
+	if (weapon->vitaFlashScale[modelViewType] > 0.0f && weapon->vitaFlashScale[modelViewType] != 1.0f)
+	{
+		int axis;
+		for (axis = 0; axis < 3; ++axis) VectorScale(flash.axis[axis], weapon->vitaFlashScale[modelViewType], flash.axis[axis]);
+		flash.nonNormalizedAxes = qtrue;
+	}
+
 	// store this position for other cgame elements to access
 	cent->pe.gunRefEnt      = gun;
 	cent->pe.gunRefEntFrame = cg.clientFrame;
@@ -3345,6 +3387,14 @@ void CG_AddViewWeapon(playerState_t *ps)
 		gunoff[0] = cg_gun_x.value;
 		gunoff[1] = cg_gun_y.value;
 		gunoff[2] = cg_gun_z.value;
+		if (VectorLength(weapon->dynFov90) || VectorLength(weapon->dynFov120))
+		{
+			float t = Com_Clamp(0, 1, (cg_fov.value - 90.0f) / 30.0f);
+			gunoff[2] += weapon->dynFov90[0] + t * (weapon->dynFov120[0] - weapon->dynFov90[0]);
+			gunoff[0] += weapon->dynFov90[1] + t * (weapon->dynFov120[1] - weapon->dynFov90[1]);
+			gunoff[1] += weapon->dynFov90[2] + t * (weapon->dynFov120[2] - weapon->dynFov90[2]);
+			fovOffset = 0;
+		}
 
 		VectorMA(hand->origin, gunoff[0], cg.refdef_current->viewaxis[0], hand->origin);
 		VectorMA(hand->origin, gunoff[1], cg.refdef_current->viewaxis[1], hand->origin);
@@ -5857,7 +5907,8 @@ void CG_MissileHitWall(int weapon, int missileEffect, vec3_t origin, vec3_t dir,
 	}
 
 	// markDuration = cg_markTime.integer * x
-	if (markDuration)
+	if (markDuration && (cg_weapons[weapon].impactMarkMaxRange < 0 ||
+	    (cg.refdef_current && Distance(cg.refdef_current->vieworg, origin) < cg_weapons[weapon].impactMarkMaxRange)))
 	{
 		vec4_t projection;
 

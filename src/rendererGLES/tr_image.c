@@ -359,13 +359,19 @@ static void ResampleTexture(unsigned *in, int inwidth, int inheight, unsigned *o
 	#ifdef __PSP2__
 	/* Independent scanlines: no GL, FS, zone or engine calls in worker.
 	 * Large jobs only; otherwise dispatch overhead exceeds the gain. */
-	if (outheight >= 32 && outwidth * outheight >= 256 * 1024 &&
+	if (outheight >= 32 && outwidth * outheight >= 128 * 1024 &&
 	    Cvar_VariableIntegerValue("r_vitaParallelTextures"))
 	{
 		VitaResampleJob job = { in, out, inwidth, inheight, outwidth, outheight,
 		                        outheight / 2, outheight, p1, p2 };
+		/* CPU2 is reserved for audio on stock systems. Select CPU1 for the
+		 * worker and pin the caller temporarily to CPU0 when allowed. */
+		int owner = sceKernelGetThreadId();
+		int mask = sceKernelGetThreadCpuAffinityMask(owner);
+		int pinned = mask > 0 && (mask & SCE_KERNEL_CPU_MASK_USER_0) &&
+		    sceKernelChangeThreadCpuAffinityMask(owner, SCE_KERNEL_CPU_MASK_USER_0) >= 0;
 		SceUID tid = sceKernelCreateThread("ET texture rows", VitaResampleWorker,
-		                                  0x50, 0x10000, 0, SCE_KERNEL_CPU_MASK_USER_1, NULL);
+		                                  0x40, 0x10000, 0, SCE_KERNEL_CPU_MASK_USER_1, NULL);
 		if (tid >= 0)
 		{
 			if (sceKernelStartThread(tid, sizeof(job), &job) >= 0)
@@ -373,10 +379,12 @@ static void ResampleTexture(unsigned *in, int inwidth, int inheight, unsigned *o
 				ResampleRows(in, inwidth, inheight, out, outwidth, outheight, p1, p2, 0, job.first);
 				sceKernelWaitThreadEnd(tid, NULL, NULL);
 				sceKernelDeleteThread(tid);
+				if (pinned) sceKernelChangeThreadCpuAffinityMask(owner, mask);
 				return;
 			}
 			sceKernelDeleteThread(tid);
 		}
+		if (pinned) sceKernelChangeThreadCpuAffinityMask(owner, mask);
 	}
 	#endif
 	ResampleRows(in, inwidth, inheight, out, outwidth, outheight, p1, p2, 0, outheight);

@@ -794,6 +794,8 @@ static qboolean PM_CheckJump(void)
 
 	if (pm->cmd.forwardmove >= 0)
 	{
+		if (pm->character && pm->character->animModelInfo && (unsigned)pm->ps->aiState < MAX_AISTATES && pm->character->animModelInfo->scriptAnims[pm->ps->aiState][ANIM_MT_MIDAIR].numItems)
+			BG_UpdateConditionValue(pm->ps->clientNum, ANIM_COND_MOVETYPE, pm->cmd.forwardmove ? ANIM_MT_JUMPFORWARD : ANIM_MT_JUMP, qtrue);
 		BG_AnimScriptEvent(pm->ps, pm->character->animModelInfo, ANIM_ET_JUMP, qfalse, qtrue);
 		pm->ps->pm_flags &= ~PMF_BACKWARDS_JUMP;
 	}
@@ -2062,6 +2064,16 @@ static void PM_Footsteps(void)
 			{
 				animResult = BG_AnimScriptAnimation(pm->ps, pm->character->animModelInfo, ANIM_MT_CLIMBDOWN, qtrue);
 			}
+		}
+		else if (pm->character && pm->character->animModelInfo && (unsigned)pm->ps->aiState < MAX_AISTATES && pm->character->animModelInfo->scriptAnims[pm->ps->aiState][ANIM_MT_MIDAIR].numItems)
+		{
+			vec3_t end;
+			trace_t trace;
+			VectorCopy(pm->ps->origin, end);
+			end[2] -= 32;
+			PM_TraceAll(&trace, pm->ps->origin, end, qtrue, qfalse);
+			if (trace.fraction == 1.0f)
+				BG_AnimScriptAnimation(pm->ps, pm->character->animModelInfo, ANIM_MT_MIDAIR, qtrue);
 		}
 
 		return;

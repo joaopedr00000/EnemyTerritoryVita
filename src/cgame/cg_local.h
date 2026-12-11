@@ -847,6 +847,9 @@ typedef struct weaponInfo_s
 	int impactSoundRange;
 	int impactSoundVolume;
 	float impactMarkRadius;
+	int impactMarkMaxRange;
+	vec3_t dynFov90, dynFov120;
+	float vitaFlashScale[W_NUM_TYPES];
 	float impactDurationCoeff;
 	float reviveLowerHeight;
 	sfxHandle_t impactMark[W_MAX_SND_SURF];

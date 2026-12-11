@@ -365,6 +365,12 @@ void SCR_DrawScreenField(void)
 		//break;
 		//}
 		case CA_LOADING:
+#ifdef __PSP2__
+			/* CG_INIT can call trap_UpdateScreen during synchronous asset registration.
+			 * Do not reenter that native module; draw the built-in connection panel instead. */
+			VM_Call(uivm, UI_DRAW_CONNECT_SCREEN, qfalse);
+			break;
+#endif
 		case CA_PRIMED:
 			// draw the game information screen and loading progress
 			CL_CGameRendering();
@@ -411,9 +417,8 @@ void SCR_UpdateScreen(void)
 		return;             // not initialized yet
 	}
 
-	if (++recursive >= 2)
+	if (recursive)
 	{
-		recursive = 0;
 		// Gordon: i'm breaking this again, because we've removed most of our cases but still have one which will not fix easily
 		return;
 		//Com_Error( ERR_FATAL, "SCR_UpdateScreen: recursively called" );

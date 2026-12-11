@@ -354,6 +354,7 @@ extern void UI_DrawConnectScreen(qboolean overlay);
 
 // ui_loadpanel.c
 extern void UI_DrawLoadPanel(qboolean ownerdraw, qboolean uihack);
+void UI_ResetLoadPanel(void);
 
 // Is this diffevent in other systems? OSX?
 #define K_CLIPBOARD(x) (tolower(x) == 'v' && (DC->keyIsDown(K_LCTRL) || DC->keyIsDown(K_RCTRL)))

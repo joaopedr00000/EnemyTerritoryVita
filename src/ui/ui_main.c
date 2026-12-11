@@ -962,6 +962,7 @@ void UI_Refresh(int realtime)
 void UI_Shutdown(void)
 {
 	int i = 0;
+	UI_ResetLoadPanel();
 	for (; i < UI_FONT_COUNT; i++)
 	{
 		Q_UTF8_FreeFont(&uiInfo.uiDC.Assets.fonts[i]);
@@ -8074,6 +8075,7 @@ void UI_Init(int legacyClient, int clientVersion)
 	int x;
 #if defined(__PSP2__) && defined(VITA_BUILTIN_VM)
     // Unlike a dynamically unloaded UI VM, the static VM retains globals.
+    UI_ResetLoadPanel();
     uiInfo.activeFont = 0;
     uiInfo.uiDC.Assets.fontRegistered = qfalse;
     CLEAR_EDITITEM();

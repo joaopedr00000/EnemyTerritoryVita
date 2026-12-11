@@ -111,6 +111,9 @@ static animStringItem_t animMoveTypesStr[] =
 	{ "RADIOPRONE",   -1 },
 
 	{ "DEAD",         -1 },
+	{ "JUMP",         -1 },
+	{ "JUMPFORWARD",  -1 },
+	{ "MIDAIR",       -1 },
 
 	{ NULL,           -1 },
 };
@@ -139,6 +142,7 @@ animStringItem_t animEventTypesStr[] =
 	{ "RAISEWEAPONPRONE",           -1 },
 	{ "RELOADPRONE",                -1 },
 	{ "NOPOWER",                    -1 },
+	{ "ACTIVATE",                   -1 },
 
 	{ NULL,                         -1 },
 };
@@ -195,6 +199,7 @@ static animStringItem_t animConditionImpactPointsStr[] =
 	{ "SHOULDER_LEFT",  -1 },
 	{ "KNEE_RIGHT",     -1 },
 	{ "KNEE_LEFT",      -1 },
+	{ "LEGS",           -1 },
 
 	{ NULL,             -1 },
 };
@@ -457,6 +462,8 @@ animation_t *BG_AnimationForString(char *string, animModelInfo_t *animModelInfo)
  */
 int BG_IndexForString(char *token, animStringItem_t *strings, qboolean allowFail)
 {
+	/* Legacy 2.86 uses AXIS where the earlier script dialect used NAZI. */
+	if (strings == animEnemyTeamsStr && !Q_stricmp(token, "AXIS")) return 0;
 	int              i, hash = BG_StringHashValue(token);
 	animStringItem_t *strav;
 

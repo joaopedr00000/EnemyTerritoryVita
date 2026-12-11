@@ -142,6 +142,18 @@ panel_button_t *loadpanelButtons[] =
 };
 
 static qboolean connect_ownerdraw;
+static qboolean loadPanelInside;
+static float loadPanelOffset;
+
+void UI_ResetLoadPanel(void)
+{
+	panel_button_t **button;
+	for (button = loadpanelButtons; *button; ++button) (*button)->rect.x -= loadPanelOffset;
+	loadPanelOffset = 0;
+	loadPanelInside = qfalse;
+	bg_loadscreeninited = qfalse;
+}
+
 
 /**
  * @brief UI_DrawLoadPanel
@@ -150,7 +162,7 @@ static qboolean connect_ownerdraw;
  */
 void UI_DrawLoadPanel(qboolean ownerdraw, qboolean uihack)
 {
-	static qboolean inside = qfalse;
+	/* Built-in VM persists across renderer restarts. */
 
 	// to avoid a flickering screen on widescreens, we erase it before drawing onto it..
 	if (((float)(DC->glconfig.vidWidth) / DC->glconfig.vidHeight) != RATIO43)
@@ -161,7 +173,7 @@ void UI_DrawLoadPanel(qboolean ownerdraw, qboolean uihack)
 		trap_R_DrawStretchPic(DC->glconfig.vidWidth - xoffset, 0, xoffset, DC->glconfig.vidHeight, 0, 0, 1, 1, DC->registerShaderNoMip("gfx/2d/backtile"));
 	}
 
-	if (inside)
+	if (loadPanelInside)
 	{
 		if (!uihack && trap_Cvar_VariableValue("ui_connecting") != 0.f)
 		{
@@ -172,7 +184,7 @@ void UI_DrawLoadPanel(qboolean ownerdraw, qboolean uihack)
 
 	connect_ownerdraw = ownerdraw;
 
-	inside = qtrue;
+	loadPanelInside = qtrue;
 
 	if (!bg_loadscreeninited)
 	{
@@ -180,7 +192,8 @@ void UI_DrawLoadPanel(qboolean ownerdraw, qboolean uihack)
 		RegisterFont("courbd", 30, &uiInfo.uiDC.Assets.bg_loadscreenfont2);
 
 		BG_PanelButtonsSetup(loadpanelButtons);
-		C_PanelButtonsSetup(loadpanelButtons, Cui_WideXoffset());   // convert to possible widescreen coordinates..
+		loadPanelOffset = Cui_WideXoffset();
+		C_PanelButtonsSetup(loadpanelButtons, loadPanelOffset);   // convert to possible widescreen coordinates..
 
 		bg_loadscreeninited = qtrue;
 	}
@@ -192,7 +205,7 @@ void UI_DrawLoadPanel(qboolean ownerdraw, qboolean uihack)
 		trap_Cvar_Set("ui_connecting", "0");
 	}
 
-	inside = qfalse;
+	loadPanelInside = qfalse;
 }
 
 /**

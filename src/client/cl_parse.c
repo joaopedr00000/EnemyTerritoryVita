@@ -803,7 +803,14 @@ void CL_ParseGamestate(msg_t *msg)
         if (Q_stricmp(mod, DEFAULT_MODGAME) && Q_stricmp(mod, "legacy"))
         {
             Com_Printf("Vita: unsupported native client module for mod '%s'\n", *mod ? mod : "etmain");
-            Com_Error(ERR_DROP, "This Vita build supports Legacy only. Choose a Legacy server or host a local match.");
+            /* Reject before filesystem/VM changes. No hunk reset is needed on a fresh connection. */
+            if (!cls.cgameStarted && !com_sv_running->integer && uivm && cls.rendererStarted)
+            {
+                CL_Disconnect(qtrue);
+                Cvar_Set("com_errorMessage", "This Vita build supports Legacy only. Choose a Legacy server or host a local match.");
+                Cvar_Set("ui_connecting", "0");
+            }
+            else Com_Error(ERR_DROP, "This Vita build supports Legacy only. Choose a Legacy server or host a local match.");
             return;
         }
     }
@@ -1151,6 +1158,9 @@ void CL_ParseServerMessage(msg_t *msg)
 			break;
 		case svc_gamestate:
 			CL_ParseGamestate(msg);
+#ifdef __PSP2__
+			if (cls.state == CA_DISCONNECTED) return;
+#endif
 			break;
 		case svc_snapshot:
 			CL_ParseSnapshot(msg);

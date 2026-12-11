@@ -46,6 +46,10 @@ jobs:
             git status --short > migration-report/status.txt
             git diff --name-only --diff-filter=U > migration-report/conflicts.txt
             git diff --cc > migration-report/conflict-hunks.patch
+            cat migration-report/conflicts.txt
+            git diff --name-status "$common" "$target" > migration-report/upstream-files.txt
+            git diff --name-status "$common" HEAD > migration-report/vita-files.txt
+            git ls-files -u > migration-report/conflict-stages.txt
             echo 'CONFLICTS: requires explicit reconciliation; no VPK published.' > migration-report/result.txt
             exit 1
           fi

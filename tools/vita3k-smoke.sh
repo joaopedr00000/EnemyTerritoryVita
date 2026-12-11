@@ -23,7 +23,7 @@ cleanup() {
   fi
   find "$HOME" "$ROOT/download" -type f -iname '*vita3k*.log' -exec cp {} "$E/" \; 2>/dev/null || true
   kill "$XVFB_PID" 2>/dev/null || true
-  for f in "$E/firmware.log" "$E/emulator-glx.log" "$E/emulator-console.log" "$E/boot-b024.log" "$E/engine-b024.log" "$E/result.txt"; do
+  for f in "$E/firmware.log" "$E/emulator-glx.log" "$E/emulator-console.log" "$E/boot-b025.log" "$E/engine-b025.log" "$E/result.txt"; do
     if [[ -f "$f" ]]; then echo "=== $(basename "$f") ==="; tail -100 "$f"; fi
   done
 }
@@ -85,8 +85,8 @@ if [[ "${ET_LAB_PROFILE:-0}" == 1 ]]; then
 fi
 DATA="$FS/ux0/data/ETLegacy"
 printf 'old build\n' > "$DATA/boot-b001.log"
-printf 'previous boot\n' > "$DATA/boot-b023.log"
-printf 'previous engine\n' > "$DATA/engine-b023.log"
+printf 'previous boot\n' > "$DATA/boot-b024.log"
+printf 'previous engine\n' > "$DATA/engine-b024.log"
 printf 'obsolete UI\n' > "$DATA/etmain/ui.mp.arm.suprx"
 printf 'keep custom log\n' > "$DATA/custom.log"
 mkdir -p "$DATA/jaymod"
@@ -108,12 +108,12 @@ if ! kill -0 "$EMU_PID" 2>/dev/null; then
   SDL_VIDEO_X11_FORCE_EGL=1 "$EMU" --frontend sdl -r WETLEGACY -B OpenGL -l 1 > "$E/emulator-console.log" 2>&1 &
   EMU_PID=$!
 fi
-BOOT="$FS/ux0/data/ETLegacy/boot-b024.log"
+BOOT="$FS/ux0/data/ETLegacy/boot-b025.log"
 for sec in $(seq 1 420); do
   if (( sec % 30 == 0 )); then
     import -window root "$E/screen-$sec.png" || true
   fi
-  if [[ -f "$DATA/engine-b024.log" ]] && grep -q 'ERROR: Failed to locate cgame.mp.arm.suprx' "$DATA/engine-b024.log"; then
+  if [[ -f "$DATA/engine-b025.log" ]] && grep -q 'ERROR: Failed to locate cgame.mp.arm.suprx' "$DATA/engine-b025.log"; then
     echo 'FAIL: cgame packaging regression' | tee "$E/result.txt"
     exit 1
   fi
@@ -127,8 +127,8 @@ for sec in $(seq 1 420); do
     grep -q 'cleanup complete' "$BOOT"
     test ! -e "$DATA/boot-b001.log"
     test ! -e "$DATA/etmain/ui.mp.arm.suprx"
-    grep -qx 'previous boot' "$DATA/boot-b024-prev.log"
-    grep -qx 'previous engine' "$DATA/engine-b024-prev.log"
+    grep -qx 'previous boot' "$DATA/boot-b025-prev.log"
+    grep -qx 'previous engine' "$DATA/engine-b025-prev.log"
     sha256sum -c "$E/protected-files.sha256" | tee "$E/cleanup-result.txt"
     import -window root "$E/gameplay-first.png"
     sleep 10

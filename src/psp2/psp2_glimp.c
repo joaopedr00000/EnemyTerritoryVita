@@ -185,6 +185,7 @@ static void GLimp_InitCvars(void)
 	Cvar_Get("r_oldMode", "", CVAR_ARCHIVE);
 	Cvar_Get("r_vitaParallelTextures", "1", CVAR_ARCHIVE);
 	Cvar_Get("r_vitaCdramReserve", "8", CVAR_ARCHIVE | CVAR_LATCH);
+	Cvar_Get("r_vitaMSAA", "2", CVAR_ARCHIVE | CVAR_LATCH);
 }
 
 extern void VitaBootLog(const char *stage);
@@ -222,9 +223,9 @@ void GLimp_Init(glconfig_t *glConfig, windowContext_t *context)
         VitaBootLog(memmsg);
         vglInitWithCustomThreshold(0x10000, glConfig->vidWidth, glConfig->vidHeight,
             96*1024*1024, reserve*1024*1024, 8*1024*1024,
-            0x7fffffff, SCE_GXM_MULTISAMPLE_2X);
+            0x7fffffff, Cvar_VariableIntegerValue("r_vitaMSAA") == 0 ? SCE_GXM_MULTISAMPLE_NONE : SCE_GXM_MULTISAMPLE_2X);
 		Ren_Print("vitaGL initialized successfully!\n");
-		VitaBootLog("vitaGL context initialized (MSAA 2x)");
+		VitaBootLog(Cvar_VariableIntegerValue("r_vitaMSAA") == 0 ? "vitaGL context initialized (MSAA off)" : "vitaGL context initialized (MSAA 2x)");
 		
 		/* Modern vitaGL selects its memory pools during initialization. */
 		inited = 1;

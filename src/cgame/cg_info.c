@@ -72,6 +72,10 @@ void CG_LoadingString(const char *s)
 	if (s && *s)
 	{
 		CG_Printf("LOADING... %s\n", s);      // added so you can see from the console what's going on
+#ifdef __PSP2__
+		/* Request a frame only at stage boundaries; engine renders UI while CG_INIT is on stack. */
+		trap_UpdateScreen();
+#endif
 
 	}
 }
