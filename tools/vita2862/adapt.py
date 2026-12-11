@@ -299,4 +299,190 @@ def filter_legacy(s):
 edit("src/ui/ui_main.c",filter_legacy)
 edit("etmain/ui/playonline.menu",lambda s:re.sub(r'cvarFloatList \{ "All" 0 "Legacy" 1 [^}]+\}', 'cvarFloatList { "Legacy" 1 }',s,count=1))
 
+
+# B028: fix the hardware-confirmed network and menu input regressions.
+p="src/psp2/net_psp2.c"
+def vita_network(s):
+    s=replace(s,"static SOCKET\tip_socket = INVALID_SOCKET;","static SOCKET\tip_socket = INVALID_SOCKET;\nstatic int vitaEpoll = -1;\nstatic int vitaLastNetError;\nstatic int vitaLastNetLog;")
+    i=s.index("static qboolean Sys_StringToSockaddr(")
+    j=s.index("\nqboolean NET_IsLocalAddressString",i)
+    s=s[:i]+'''static qboolean Sys_StringToSockaddr(const char *s, struct sockaddr *sadr, int sadr_len, sa_family_t family)
+{
+    struct sockaddr_in *addr=(struct sockaddr_in *)sadr;
+    SceNetInAddr resolved;
+    int rid, rc;
+    if (sadr_len < sizeof(*addr) || !s || !*s || (family != AF_INET && family != AF_UNSPEC)) return qfalse;
+    memset(sadr,0,sadr_len);
+    addr->sin_family=AF_INET;
+    if (sceNetInetPton(SCE_NET_AF_INET,s,&resolved)==1) {
+        addr->sin_addr.s_addr=resolved.s_addr;
+        return qtrue;
+    }
+    rid=sceNetResolverCreate("ETLegacyDNS",NULL,0);
+    if (rid<0) {
+        Com_Printf("Vita DNS create failed: 0x%08x\\n",(unsigned)rid);
+        return qfalse;
+    }
+    rc=sceNetResolverStartNtoa(rid,s,&resolved,2000000,1,0);
+    sceNetResolverDestroy(rid);
+    if (rc<0) {
+        Com_Printf("Vita DNS %s failed: 0x%08x\\n",s,(unsigned)rc);
+        return qfalse;
+    }
+    addr->sin_addr.s_addr=resolved.s_addr;
+    Com_DPrintf("Vita DNS resolved %s\\n",s);
+    return qtrue;
+}
+'''+s[j:]
+    # Use explicit native socket addresses instead of assuming newlib
+    # descriptors and sockaddr layouts are interchangeable with SceNet.
+    s=replace(s,"if(ip_socket != INVALID_SOCKET && FD_ISSET(ip_socket, fdr))","if(ip_socket != INVALID_SOCKET)")
+    s=replace(s,"ret = recvfrom( ip_socket, (void *)net_message->data, net_message->maxsize, 0, (struct sockaddr *) &from, &fromlen );",'''SceNetSockaddrIn nativeFrom={0};
+        unsigned int nativeLen=sizeof(nativeFrom);
+        ret=sceNetRecvfrom(ip_socket,net_message->data,net_message->maxsize,SCE_NET_MSG_DONTWAIT,(SceNetSockaddr *)&nativeFrom,&nativeLen);
+        if (ret>=0) {
+            struct sockaddr_in *ipv4=(struct sockaddr_in *)&from;
+            ipv4->sin_family=AF_INET;
+            ipv4->sin_port=nativeFrom.sin_port;
+            ipv4->sin_addr.s_addr=nativeFrom.sin_addr.s_addr;
+            fromlen=sizeof(*ipv4);
+        }''')
+    s=replace(s,'''if (ret == SOCKET_ERROR)
+\t\t{
+\t\t\terr = socketError;
+
+\t\t\tif( err != EAGAIN && err != ECONNRESET )
+\t\t\t\tCom_Printf( "NET_GetPacket: %s\\n", NET_ErrorString() );
+\t\t}''','''if (ret < 0)
+        {
+            if (ret != (int)SCE_NET_ERROR_EAGAIN && ret != (int)SCE_NET_ERROR_EINTR &&
+                (ret != vitaLastNetError || Sys_Milliseconds()-vitaLastNetLog>=5000)) {
+                Com_Printf("Vita UDP receive error 0x%08x\\n",(unsigned)ret);
+                vitaLastNetError=ret; vitaLastNetLog=Sys_Milliseconds();
+            }
+        }''')
+    # Existing SOCKS encapsulation can still be used, but the actual UDP
+    # send goes through the native socket API for both normal and relay traffic.
+    helper='''static int VitaSendUDP(int sock,const void *data,int len,int flags,const struct sockaddr *sa,unsigned int addrlen)
+{
+    const struct sockaddr_in *ipv4=(const struct sockaddr_in *)sa;
+    SceNetSockaddrIn dest={0};
+    if (addrlen<sizeof(*ipv4) || ipv4->sin_family!=AF_INET) return -1;
+    dest.sin_len=sizeof(dest); dest.sin_family=SCE_NET_AF_INET;
+    dest.sin_port=ipv4->sin_port; dest.sin_addr.s_addr=ipv4->sin_addr.s_addr;
+    return sceNetSendto(sock,data,len,flags,(const SceNetSockaddr *)&dest,sizeof(dest));
+}
+'''
+    s=replace(s,"static char socksBuf[4096];","static char socksBuf[4096];\n"+helper)
+    s=s.replace("sendto( ip_socket,","VitaSendUDP( ip_socket,")
+    s=replace(s,"memcpy( &socksBuf[10], data, length );","if (length < 0 || length > sizeof(socksBuf)-10) return;\n\t\tmemcpy( &socksBuf[10], data, length );")
+    i=s.index("if( ret == SOCKET_ERROR ) {",s.index("void Sys_SendPacket("))
+    j=s.index("\n}\n",i)
+    s=s[:i]+'''if (ret < 0 && ret != (int)SCE_NET_ERROR_EAGAIN &&
+        (ret!=vitaLastNetError || Sys_Milliseconds()-vitaLastNetLog>=5000)) {
+        Com_Printf("Vita UDP send error 0x%08x\\n",(unsigned)ret);
+        vitaLastNetError=ret; vitaLastNetLog=Sys_Milliseconds();
+    }'''+s[j:]
+    i=s.index("SOCKET NET_IPSocket(")
+    j=s.index("\n}\n",i)+2
+    s=s[:i]+'''SOCKET NET_IPSocket(char *net_interface,int port,int *err)
+{
+    SceNetSockaddrIn addr={0};
+    struct sockaddr_in resolved={0};
+    int one=1, fd, rc;
+    SceNetEpollEvent event={0};
+    *err=0;
+    if (net_interface && *net_interface &&
+        !Sys_StringToSockaddr(net_interface,(struct sockaddr *)&resolved,sizeof(resolved),AF_INET)) return INVALID_SOCKET;
+    addr.sin_len=sizeof(addr); addr.sin_family=SCE_NET_AF_INET;
+    addr.sin_addr.s_addr=resolved.sin_addr.s_addr;
+    addr.sin_port=port==PORT_ANY ? 0 : sceNetHtons(port);
+    fd=sceNetSocket("ETLegacyUDP",SCE_NET_AF_INET,SCE_NET_SOCK_DGRAM,0);
+    if (fd<0) { *err=fd; return INVALID_SOCKET; }
+    rc=sceNetSetsockopt(fd,SCE_NET_SOL_SOCKET,SCE_NET_SO_NBIO,&one,sizeof(one));
+    if (rc<0) goto fail;
+    sceNetSetsockopt(fd,SCE_NET_SOL_SOCKET,SCE_NET_SO_BROADCAST,&one,sizeof(one));
+    rc=sceNetBind(fd,(const SceNetSockaddr *)&addr,sizeof(addr));
+    if (rc<0) goto fail;
+    vitaEpoll=sceNetEpollCreate("ETLegacyPoll",0);
+    if (vitaEpoll>=0) {
+        event.events=SCE_NET_EPOLLIN;
+        rc=sceNetEpollControl(vitaEpoll,SCE_NET_EPOLL_CTL_ADD,fd,&event);
+        if (rc<0) { sceNetEpollDestroy(vitaEpoll); vitaEpoll=-1; }
+    }
+    Com_Printf("Vita UDP native fd=%d port=%d epoll=%d\\n",fd,port,vitaEpoll);
+    return fd;
+fail:
+    *err=rc;
+    Com_Printf("Vita UDP socket setup failed 0x%08x\\n",(unsigned)rc);
+    sceNetSocketClose(fd);
+    return INVALID_SOCKET;
+}'''+s[j:]
+    s=replace(s,"closesocket( ip_socket );","if (vitaEpoll>=0) { sceNetEpollDestroy(vitaEpoll); vitaEpoll=-1; }\n\t\t\tsceNetSocketClose(ip_socket);")
+    # Limit each packet drain so input cannot starve on a busy socket.
+    i=s.index("void NET_Event(fd_set *fdr)")
+    j=s.index("void NET_Sleep(int64_t usec)",i)
+    s=s[:i]+s[i:j].replace("while(1)","for (int packets=0; packets<64; ++packets)",1)+s[j:]
+    i=s.index("void NET_Sleep(int64_t usec)")
+    j=s.index("\n}\n",i)+2
+    s=s[:i]+'''void NET_Sleep(int64_t usec)
+{
+    SceNetEpollEvent event={0};
+    int rc;
+    int delay=(int)(usec<=0 ? 0 : usec>100000 ? 100000 : usec);
+    if (ip_socket==INVALID_SOCKET) {
+        if (delay) sceKernelDelayThread(delay);
+        return;
+    }
+    if (vitaEpoll>=0) {
+        rc=sceNetEpollWait(vitaEpoll,&event,1,delay);
+        if (rc>0) { NET_Event(NULL); return; }
+        if (rc==0) return;
+        if (rc!=(int)SCE_NET_ERROR_EINTR) {
+            Com_Printf("Vita epoll failed 0x%08x; using nonblocking UDP polling\\n",(unsigned)rc);
+            sceNetEpollDestroy(vitaEpoll); vitaEpoll=-1;
+        } else return;
+    }
+    NET_Event(NULL);
+    if (delay) sceKernelDelayThread(delay>1000 ? 1000 : delay);
+}'''+s[j:]
+    return s
+edit(p,vita_network)
+# 2.86.2 initializes NET_Init inside Com_Init. Do not initialize it twice.
+edit("src/psp2/sys_main.c",lambda s:s.replace("\tNET_Init( );\n","").replace("app0:/legacyvita/pak3_vita.pk3","app0:/legacy/pak3_vita.pk3").replace("B027","B028").replace("b027","b028"))
+# Keep the native display geometry valid for modern UI mouse scaling.
+edit("src/psp2/psp2_glimp.c",lambda s:replace(s,"\tint i;\n\tif (!indices)","\tglConfig->windowWidth=glConfig->vidWidth;\n\tglConfig->windowHeight=glConfig->vidHeight;\n\tint i;\n\tif (!indices)"))
+# Touch coordinates are normalized by the platform input code. Preserve the
+# reserved absolute event until the UI handles it; do not scale it as a delta.
+edit("src/client/cl_input.c",lambda s:replace(s,"void CL_MouseEvent(int dx, int dy, int time)\n{","""void CL_MouseEvent(int dx, int dy, int time)
+{
+#ifdef __PSP2__
+    if ((cls.keyCatchers & KEYCATCH_UI) && dx <= -10000 && dx >= -20000) {
+        if (uivm) VM_Call(uivm,UI_MOUSE_EVENT,dx,dy);
+        return;
+    }
+#endif"""))
+edit("src/ui/ui_main.c",lambda s:replace(s,"void UI_MouseEvent(int dx, int dy)\n{","""void UI_MouseEvent(int dx, int dy)
+{
+#ifdef __PSP2__
+    if (dx <= -10000 && dx >= -20000) {
+        uiInfo.uiDC.cursorx=(int)((-10000-dx)*Cui_WideX(SCREEN_WIDTH)/10000.0f);
+        uiInfo.uiDC.cursory=(int)(Com_Clamp(0,10000,dy)*SCREEN_HEIGHT/10000.0f);
+        if (Menu_Count()>0) Display_MouseMove(NULL,uiInfo.uiDC.cursorx,uiInfo.uiDC.cursory);
+        return;
+    }
+#endif"""))
+# Select retains Enter for keyboard-focused controls. Cross clicks the
+# actual cursor target; Circle closes/back; right stick moves the cursor.
+edit("src/psp2/psp2_input.c",lambda s:s.replace("cross_key = menu_mode ? K_ENTER : K_MOUSE1;","cross_key = K_MOUSE1;"))
+# Initialize the modern ARM variadic syscall trampoline like the proven Vita
+# port, not the original x86 stack-layout shortcut.
+edit("src/qcommon/vm.c",lambda s:s.replace("#if defined(__loongarch64) || defined(__x86_64__)","#if defined(__PSP2__) || defined(__loongarch64) || defined(__x86_64__)",1))
+# Menu preprocessing cannot expand the C version constant automatically.
+# Keep valid modern menu definitions without introducing an unknown keyword.
+for name in ["main.menu","ingame_main.menu"]:
+    edit("etmain/ui/"+name,lambda s:s.replace('"^y"ETLEGACY_VERSION','"^y2.86.2-vita"').replace('"^1"ETLEGACY_VERSION','"^12.86.2-vita"'))
+# Native scalable font support for the bundled modern TTF resources.
+edit("Makefile",lambda s:s.replace("-DBUNDLED_MINIZIP","-DFEATURE_FREETYPE -I$(VITASDK)/arm-vita-eabi/include/freetype2 -DBUNDLED_MINIZIP",1).replace("LIBS = -lcjson","LIBS = -lfreetype -lbz2 -lcjson",1))
+
 print("Imported",len(applied),"Vita hunks; pending",len(rejected),"reconciliation; skipped",len(skipped),"nonplatform hunks.")
