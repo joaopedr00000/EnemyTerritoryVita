@@ -240,7 +240,7 @@ void VitaLogWrite(const char *path, const char *msg)
 void VitaBootLog(const char *stage);
 void Sys_Print( const char *msg )
 {
-	VitaLogWrite("ux0:/data/ETLegacy/engine-b019.log", msg);
+	VitaLogWrite("ux0:/data/ETLegacy/engine-b020.log", msg);
 	CON_Print( msg );
 }
 
@@ -557,8 +557,8 @@ main
 void VitaBootLog(const char *stage)
 {
     char msg[1200];
-    snprintf(msg, sizeof(msg), "B019: %s\n", stage);
-    VitaLogWrite("ux0:/data/ETLegacy/boot-b019.log", msg);
+    snprintf(msg, sizeof(msg), "B020: %s\n", stage);
+    VitaLogWrite("ux0:/data/ETLegacy/boot-b020.log", msg);
 }
 
 /* Same independent memory-pool query used by CelestiaVita. The figures
@@ -636,7 +636,7 @@ int main(int argc, char **argv) {
 	sceIoMkdir("ux0:data/ETLegacy", 0777);
     extern void VitaCleanupStartup(void);
     VitaCleanupStartup();
-    VitaLogWrite("ux0:/data/ETLegacy/engine-b019.log", "B019: new session\n");
+    VitaLogWrite("ux0:/data/ETLegacy/engine-b020.log", "B020: new session\n");
 	VitaBootLog("application started (UI-only static VM, 160 MiB heap, extended memory requested)");
     extern void VitaCleanupReport(void);
     VitaCleanupReport();
@@ -681,7 +681,7 @@ int main(int argc, char **argv) {
 	
 	// We need a bigger stack to run Wolf:ET, so we create a new thread with a proper stack size
 	/* Engine and render calls stay on one owner thread. Allow scheduler
-	 * migration across two user CPUs while audio uses the third. */
+	 * migration across two user CPUs; audio probes the optional fourth CPU. */
 	SceUID main_thread = sceKernelCreateThread("Wolf:ET", wolfet_main, 0x40, 0x200000,
 	                                         0, SCE_KERNEL_CPU_MASK_USER_0 | SCE_KERNEL_CPU_MASK_USER_1, NULL);
 	if (main_thread < 0) {

@@ -88,21 +88,33 @@ qboolean SNDDMA_Init(void)
 	
 	tickRate = 1.0f / sceRtcGetTickResolution();
 	
-	audio_tid = sceKernelCreateThread("Audio Thread", (void*)&audio_thread, 0x10000100,
-	                                  0x10000, 0, SCE_KERNEL_CPU_MASK_USER_2, NULL);
-	if (audio_tid < 0) {
-		VitaBootLog("CPU workload: audio affinity unavailable; using default");
+	/* Probe the actual capability, not tai/config.txt or a filename.
+	 * CapUnlocker (or an equivalent kernel plugin) can permit CPU3.
+	 * Never start an unexpected/masked-off CPU3 thread. */
+	const int masks[] = { SCE_KERNEL_CPU_MASK_SYSTEM, SCE_KERNEL_CPU_MASK_USER_2, 0 };
+	for (unsigned int i = 0; i < sizeof(masks)/sizeof(masks[0]); ++i) {
 		audio_tid = sceKernelCreateThread("Audio Thread", (void*)&audio_thread, 0x10000100,
-		                                 0x10000, 0, 0, NULL);
-	} else {
-		VitaBootLog("CPU workload: audio worker assigned user CPU 2");
+		                                 0x10000, 0, masks[i], NULL);
+		if (audio_tid < 0) continue;
+		if (i == 0 && sceKernelGetThreadCpuAffinityMask(audio_tid) != SCE_KERNEL_CPU_MASK_SYSTEM) {
+			sceKernelDeleteThread(audio_tid);
+			audio_tid = -1;
+			continue;
+		}
+		if (sceKernelStartThread(audio_tid, 0, NULL) < 0) {
+			sceKernelDeleteThread(audio_tid);
+			audio_tid = -1;
+			continue;
+		}
+		if (i == 0)
+			VitaBootLog("CPU workload: CPU3 capability accepted (CapUnlocker or equivalent); audio worker on CPU3");
+		else if (i == 1)
+			VitaBootLog("CPU workload: CPU3 unavailable; audio worker assigned user CPU2");
+		else
+			VitaBootLog("CPU workload: explicit audio affinity unavailable; using default");
+		break;
 	}
 	if (audio_tid < 0) goto failed;
-	if (sceKernelStartThread(audio_tid, 0, NULL) < 0) {
-		sceKernelDeleteThread(audio_tid);
-		audio_tid = -1;
-		goto failed;
-	}
 	for (int i = 0; i < 200 && atomic_load(&audio_ready) == 0; ++i)
 		sceKernelDelayThread(1000);
 	if (atomic_load(&audio_ready) != 1) {
