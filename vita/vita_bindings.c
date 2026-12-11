@@ -2,7 +2,6 @@
 #include <stdio.h>
 #include <string.h>
 #include "client/client.h"
-#include "client/keys.h"
 #include "vita_paths.h"
 extern void WetBootLog(const char *);
 extern int Key_StringToKeynum(char *);
