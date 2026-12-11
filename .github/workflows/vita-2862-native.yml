@@ -9,6 +9,10 @@ jobs:
   import-and-build:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      VITASDK: /home/runner/vitasdk
+      VITASDK_CHANNEL: '2026.08'
+      VDPM_NONINTERACTIVE: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,15 +37,25 @@ jobs:
           sudo apt-get install -y build-essential cmake git curl xz-utils zip
           curl -fsSL https://github.com/vitasdk/vdpm/releases/latest/download/bootstrap-vitasdk.sh -o /tmp/bootstrap-vitasdk.sh
           bash /tmp/bootstrap-vitasdk.sh
-          export PATH="/home/runner/vitasdk/bin:$PATH"
-          echo "/home/runner/vitasdk/bin" >> "$GITHUB_PATH"
-          for pkg in zlib libpng libjpeg-turbo libogg libvorbis speexdsp mpg123 zstd curl taihen SceShaccCgExt vitaShaRK libmathneon vitaGL cjson; do
+          export PATH="$VITASDK/bin:$PATH"
+          echo "$VITASDK/bin" >> "$GITHUB_PATH"
+          command -v vdpm
+          arm-vita-eabi-gcc --version
+          for pkg in zlib libpng libjpeg-turbo libogg libvorbis speexdsp mpg123 zstd curl taihen SceShaccCgExt vitaShaRK libmathneon vitaGL; do
             vdpm "$pkg"
           done
+          # Build the modern HUD dependency from a pinned upstream release.
+          git clone --depth 1 --branch v1.7.18 https://github.com/DaveGamble/cJSON.git "$RUNNER_TEMP/cjson"
+          git -C "$RUNNER_TEMP/cjson" rev-parse HEAD > modern-report/cjson-commit.txt
+          arm-vita-eabi-gcc -O2 -c "$RUNNER_TEMP/cjson/cJSON.c" -o "$RUNNER_TEMP/cJSON.o"
+          arm-vita-eabi-ar rcs "$VITASDK/arm-vita-eabi/lib/libcjson.a" "$RUNNER_TEMP/cJSON.o"
+          mkdir -p "$VITASDK/arm-vita-eabi/include/cjson"
+          cp "$RUNNER_TEMP/cjson/cJSON.h" "$VITASDK/arm-vita-eabi/include/cjson/"
+          test -s "$VITASDK/arm-vita-eabi/lib/libcjson.a"
       - name: Compile modern ARM modules and engine independently
         shell: bash
         run: |
-          set -uo pipefail
+          set -euo pipefail
           cd "$RUNNER_TEMP/modern"
           python3 tools/vita2862/build-version.py
           cp include/version_generated.h "$GITHUB_WORKSPACE/modern-report/"

@@ -59,7 +59,7 @@ for path in paths:
 # Do not reuse any official binary's identifier, or disable server validation.
 # A generated header is produced at compile time, not committed.
 p=pathlib.Path("tools/vita2862/build-version.py")
-p.write_text('''import datetime, hashlib, pathlib, subprocess
+p.write_text(r'''import datetime, hashlib, pathlib, subprocess
 sha=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
 uid=hashlib.sha256(("EnemyTerritoryVita:"+sha).encode()).hexdigest()
 header=pathlib.Path("include/version_generated.h")
@@ -89,6 +89,7 @@ for kind in ["cgame","game","ui"]:
     s=s.replace("SOURCE_EXTRA := ../psp2/psp2_dll_hacks.c","SOURCE_EXTRA := ../psp2/psp2_dll_hacks.c\nSHARED_SRC := "+" ".join(shared))
     s=s.replace("$(CPPFILES:.cpp=.o)","$(CPPFILES:.cpp=.o) $(addprefix .vita-shared/,$(notdir $(SHARED_SRC:.c=.o)))")
     s=s.replace("$(INCLUDE) -D__PSP2__", "$(INCLUDE) -I../../include -I../qcommon/json -DMODLIB=1 -D__PSP2__")
+    s=re.sub(r'-DPRODUCT_VERSION=\S+\s*', "", s)
     if kind=="ui": s=s.replace("-DUI -DUSE_CODEC_VORBIS","-DUI -DUIDLL=1 -DUSE_CODEC_VORBIS")
     if kind in ("game","cgame"): s=s.replace("LIBS = -lc -lm","LIBS = -lc -lm -lcjson")
     s+="\n# Shared upstream translation units compiled in this VM's own object directory.\nvpath %.c ../qcommon ../qcommon/json ../game lib\n.vita-shared/%.o: %.c\n\t@mkdir -p .vita-shared\n\t$(CC) $(CFLAGS) -c $< -o $@\n"
@@ -96,9 +97,11 @@ for kind in ["cgame","game","ui"]:
 s=pathlib.Path("Makefile").read_text()
 s=s.replace("CPPSOURCES := code/splines","CPPSOURCES :=")
 s=s.replace("SOURCES  := src/rendererGLES src/qcommon src/botlib src/client src/server src/psp2 src/sys src/renderercommon","SOURCES  := src/rendererGLES src/qcommon src/botlib src/client src/server src/psp2 src/renderercommon src/qcommon/json")
-s=s.replace("$(filter-out src/psp2/psp2_dll_hacks.c,","$(filter-out src/psp2/psp2_dll_hacks.c src/qcommon/dl_main_android.c src/qcommon/dl_main_stubs.c src/qcommon/auth.c src/qcommon/i18n.c $(wildcard src/qcommon/i18n_*.c) src/renderercommon/tr_common_vulkan.c src/qcommon/i18n.c src/sys/sys_main.c,")
+s=s.replace("$(filter-out src/psp2/psp2_dll_hacks.c,","$(filter-out src/psp2/psp2_dll_hacks.c src/qcommon/dl_main_android.c src/qcommon/dl_main_stubs.c src/qcommon/auth.c src/qcommon/i18n.c $(wildcard src/qcommon/i18n_*.c) src/renderercommon/tr_common_vulkan.c,")
 s=s.replace("$(INCLUDE) -D__PSP2__", "$(INCLUDE) -Iinclude -Isrc/sys -Isrc/qcommon/json -D__PSP2__")
 s=s.replace("-DPRODUCT_VERSION=\\\"1.36_GIT_ba68b99c-2018-01-23\\\" ", "")
 s=s.replace("LIBS = -lvitaGL","LIBS = -lcjson -lvitaGL")
 pathlib.Path("Makefile").write_text(s)
+import py_compile
+py_compile.compile("tools/vita2862/build-version.py", cfile="/tmp/vita-build-version.pyc", doraise=True)
 print("Imported",len(applied),"Vita hunks; pending",len(rejected),"reconciliation; skipped",len(skipped),"nonplatform hunks.")
