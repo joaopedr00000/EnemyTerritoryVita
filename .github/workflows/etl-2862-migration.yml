@@ -1,0 +1,49 @@
+name: ET Legacy 2.86.2 migration laboratory
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: ['.github/workflows/etl-2862-migration.yml']
+permissions:
+  contents: read
+jobs:
+  migration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reconcile pinned upstream with Vita port
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p migration-report
+          target=fdb40f8706b4e5081bf721cdc5726b2791a6e1f9
+          git rev-parse HEAD > migration-report/vita-base.txt
+          git fetch --no-tags https://github.com/etlegacy/etlegacy.git refs/tags/v2.86.2
+          actual=$(git rev-parse 'FETCH_HEAD^{commit}')
+          printf '%s\n' "$actual" > migration-report/upstream.txt
+          test "$actual" = "$target"
+          common=$(git merge-base HEAD "$target") || { echo 'No shared history; manual port required' > migration-report/result.txt; exit 1; }
+          printf '%s\n' "$common" > migration-report/common-base.txt
+          git diff --stat "$common" HEAD > migration-report/vita-changes.txt
+          git diff --stat "$common" "$target" > migration-report/upstream-changes.txt
+          git config user.name 'ET Legacy migration laboratory'
+          git config user.email 'migration@users.noreply.github.com'
+          if ! git merge --no-commit --no-ff "$target" > migration-report/merge.log 2>&1; then
+            git status --short > migration-report/status.txt
+            git diff --name-only --diff-filter=U > migration-report/conflicts.txt
+            git diff --cc > migration-report/conflict-hunks.patch
+            echo 'CONFLICTS: requires explicit reconciliation; no VPK published.' > migration-report/result.txt
+            exit 1
+          fi
+          git diff --cached --stat > migration-report/merged-stat.txt
+          git diff --cached --binary > migration-report/merged.patch
+          echo 'Clean source merge only; ABI, Vita build and gameplay must be validated.' > migration-report/result.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: etl-2862-migration-report
+          path: migration-report/
+          if-no-files-found: error
