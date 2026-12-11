@@ -89,6 +89,22 @@ jobs:
           done > "$report/compiler-summary.txt"
           cat "$report/build-status.txt"
           exit "$failed"
+      - name: Preserve exact build symbols for hardware crash analysis
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/modern"
+          mkdir -p "$GITHUB_WORKSPACE/modern-symbols"
+          for f in vitaET.elf.unstripped.elf src/cgame/cgame.elf.unstripped.elf src/game/qagame.elf.unstripped.elf; do
+            cp "$f" "$GITHUB_WORKSPACE/modern-symbols/"
+            arm-vita-eabi-nm -n "$f" > "$GITHUB_WORKSPACE/modern-symbols/$(basename "$f").nm"
+          done
+          git rev-parse HEAD > "$GITHUB_WORKSPACE/modern-symbols/commit.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: B029-exact-debug-symbols
+          path: modern-symbols/
+          if-no-files-found: error
       - name: Package experimental 2.86.2 Vita VPK
         shell: bash
         run: |
@@ -99,7 +115,7 @@ jobs:
           cp src/game/qagame.suprx out/modules/qagame.mp.arm.suprx
           arm-vita-eabi-size vitaET.elf.unstripped.elf src/cgame/cgame.elf.unstripped.elf src/game/qagame.elf.unstripped.elf | tee "$GITHUB_WORKSPACE/modern-report/memory-budget.txt"
           vita-make-fself -s vitaET.velf out/eboot.bin
-          vita-mksfoex -s TITLE_ID=WETLEGACY -s APP_VER=00.28 -d ATTRIBUTE2=12 "Enemy Territory Vita" out/param.sfo
+          vita-mksfoex -s TITLE_ID=WETLEGACY -s APP_VER=00.29 -d ATTRIBUTE2=12 "Enemy Territory Vita" out/param.sfo
           cp include/version_generated.h etmain/ui/version_generated.h
           (cd etmain && zip -q -r ../out/legacy/pak3_vita.pk3 .)
           zip -q -j out/legacy/pak3_vita.pk3 out/modules/cgame.mp.arm.suprx
@@ -110,15 +126,15 @@ jobs:
             -a out/modules/cgame.mp.arm.suprx=modules/cgame.mp.arm.suprx \
             -a out/modules/qagame.mp.arm.suprx=modules/qagame.mp.arm.suprx \
             -a out/legacy/pak3_vita.pk3=legacy/pak3_vita.pk3 \
-            out/EnemyTerritoryVita-2.86.2-B028.vpk
-          unzip -tq out/EnemyTerritoryVita-2.86.2-B028.vpk
+            out/EnemyTerritoryVita-2.86.2-B029.vpk
+          unzip -tq out/EnemyTerritoryVita-2.86.2-B029.vpk
           for entry in eboot.bin legacy/pak3_vita.pk3 modules/cgame.mp.arm.suprx modules/qagame.mp.arm.suprx; do
-            unzip -p out/EnemyTerritoryVita-2.86.2-B028.vpk "$entry" > out/verify.bin
+            unzip -p out/EnemyTerritoryVita-2.86.2-B029.vpk "$entry" > out/verify.bin
             test -s out/verify.bin
           done
-          python3 tools/verify-vita-memory.py out/EnemyTerritoryVita-2.86.2-B028.vpk
+          python3 tools/verify-vita-memory.py out/EnemyTerritoryVita-2.86.2-B029.vpk
           mkdir -p "$GITHUB_WORKSPACE/modern-vpk"
-          cp out/EnemyTerritoryVita-2.86.2-B028.vpk "$GITHUB_WORKSPACE/modern-vpk/"
+          cp out/EnemyTerritoryVita-2.86.2-B029.vpk "$GITHUB_WORKSPACE/modern-vpk/"
           git rev-parse HEAD > "$GITHUB_WORKSPACE/modern-vpk/commit.txt"
           printf '%s\n' 'Experimental upstream 2.86.2 port. Keep original pak0.pk3, pak1.pk3, pak2.pk3 and existing Legacy resources in ux0:data/ETLegacy/. Compilation and archive verification only; boot, pure server authentication, gameplay and performance are not yet validated. No official-client identity spoofing. Requires libshacccg.suprx.' > "$GITHUB_WORKSPACE/modern-vpk/INSTALL.txt"
           cd "$GITHUB_WORKSPACE/modern-vpk"
@@ -126,7 +142,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: B028-2.86.2-experimental-VPK
+          name: B029-2.86.2-experimental-VPK
           path: modern-vpk/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4

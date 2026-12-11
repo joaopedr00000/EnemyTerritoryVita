@@ -485,4 +485,56 @@ for name in ["main.menu","ingame_main.menu"]:
 # Native scalable font support for the bundled modern TTF resources.
 edit("Makefile",lambda s:s.replace("-DBUNDLED_MINIZIP","-DFEATURE_FREETYPE -I$(VITASDK)/arm-vita-eabi/include/freetype2 -DBUNDLED_MINIZIP",1).replace("LIBS = -lcjson","LIBS = -lfreetype -lbz2 -lcjson",1))
 
+
+# B029: Gold Rush reached class registration but the hardware core dump
+# shows a data abort with R0=0, R1 pointing to pixel-like data and R2=0x2ffc0.
+# The current vitaGL mipmap fallback can copy to an unchecked allocation.
+# This is a conservative experiment, not a symbol-confirmed root cause.
+def texture_budget(s):
+    s=replace(s,"#include \"tr_local.h\"","#include \"tr_local.h\"\n#ifdef __PSP2__\n#include <vitaGL.h>\nextern void VitaBootLog(const char *stage);\nstatic const char *vitaUploadName;\nstatic size_t VitaTexturePool(void) {\n    size_t best=vglMemFree(VGL_MEM_VRAM), n=vglMemFree(VGL_MEM_RAM);\n    if(n>best) best=n;\n    n=vglMemFree(VGL_MEM_PHYCONT); if(n>best) best=n;\n    return best;\n}\n#endif")
+    # Suppress the full mip chain allocation and use linear minification.
+    # Keep the independent allowPicmip policy intact.
+    s=s.replace("if (mipmap) glGenerateMipmap(GL_TEXTURE_2D);","/* B029: native full-chain allocation disabled pending crash validation. */")
+    s=replace(s,"image->mipmap      = mipmap;","image->mipmap      = mipmap;\n#ifdef __PSP2__\n\timage->mipmap = qfalse;\n#endif")
+    s=replace(s,"\tscaledBuffer = ri.Hunk_AllocateTempMemory(sizeof(unsigned) * scaled_width * scaled_height);",'''
+#ifdef __PSP2__
+    /* Account for aligned rows and the largest available native pool.
+     * Only ordinary picmip-eligible art is downscaled further. HUD, fonts
+     * and lightmaps retain their intended resolution. Pool totals are not
+     * a contiguous allocation guarantee, so report the remaining risk. */
+    size_t pool = VitaTexturePool();
+    size_t need = (size_t)((scaled_width+7)&~7) * scaled_height * 4;
+    if (picmip && !lightMap) {
+        while (need + 512*1024 > pool && (scaled_width>32 || scaled_height>32)) {
+            scaled_width=MAX(1,scaled_width>>1);
+            scaled_height=MAX(1,scaled_height>>1);
+            need=(size_t)((scaled_width+7)&~7)*scaled_height*4;
+        }
+    }
+    if (pool < 4*1024*1024 || need+512*1024>pool) {
+        char log[256];
+        Com_sprintf(log,sizeof(log),"texture budget: %s %dx%d need<=%u largest pool=%u",
+            vitaUploadName?vitaUploadName:"unknown",scaled_width,scaled_height,(unsigned)need,(unsigned)pool);
+        VitaBootLog(log);
+    }
+    if (need > pool) {
+        if (resampledBuffer) ri.Hunk_FreeTempMemory(resampledBuffer);
+        Ren_Drop("Vita texture memory exhausted: %s (%dx%d, pool %u)",vitaUploadName?vitaUploadName:"unknown",scaled_width,scaled_height,(unsigned)pool);
+        return;
+    }
+#endif
+    scaledBuffer = ri.Hunk_AllocateTempMemory(sizeof(unsigned) * scaled_width * scaled_height);''')
+    # The classic Vita port already used a single base texture. Preserve
+    # original UI/atlas precision; use 16-bit for picmip-eligible game art
+    # when the user has not selected a specific texture format.
+    s=s.replace("else if (r_textureBits->integer == 16)","else if (r_textureBits->integer == 16\n#ifdef __PSP2__\n                     || (r_textureBits->integer == 0 && picmip && !lightMap)\n#endif\n                     )")
+    s=replace(s,"\tUpload32((unsigned *)pic, image->width, image->height,","#ifdef __PSP2__\n\tvitaUploadName=name;\n#endif\n\tUpload32((unsigned *)pic, image->width, image->height,")
+    return s
+edit("src/rendererGLES/tr_image.c",texture_budget)
+# Preserve stable base-level filtering also on a later texturemode change.
+edit("src/rendererGLES/tr_image.c",lambda s:s.replace("gl_filter_min = modes[i].minimize;","gl_filter_min = modes[i].minimize;\n#ifdef __PSP2__\n\tgl_filter_min=GL_LINEAR;\n#endif"))
+# Keep version-specific log files and all B028 network/input fixes.
+edit("src/psp2/sys_main.c",lambda s:s.replace("B028","B029").replace("b028","b029"))
+edit("src/cgame/cg_main.c",lambda s:replace(s,'\tCG_RegisterPlayerClasses();','\tCG_RegisterPlayerClasses();\n\tCG_Printf("Vita: class registration returned\\n");'))
+
 print("Imported",len(applied),"Vita hunks; pending",len(rejected),"reconciliation; skipped",len(skipped),"nonplatform hunks.")
