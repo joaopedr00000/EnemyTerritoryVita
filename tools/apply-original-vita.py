@@ -538,3 +538,86 @@ s=p.read_bytes()
 s=s.replace(b'Com_Printf("VITA: UI shader %s\\n",name);',b'if (Cvar_VariableIntegerValue("developer")) Com_Printf("VITA: UI shader %s\\n",name);')
 s=s.replace(b'Com_Printf("VITA: UI shader done %d\\n",result);',b'if (Cvar_VariableIntegerValue("developer")) Com_Printf("VITA: UI shader done %d\\n",result);')
 p.write_bytes(s)
+
+# O021: expose real Vita key labels from the Legacy port. Preserve AUX aliases
+# for existing original configs; names precede AUX names in the lookup table.
+p=src/"client/cl_keys.c"
+s=p.read_bytes()
+anchor=b'{"AUX1", K_AUX1},'
+if s.count(anchor)<1: raise RuntimeError("Missing original AUX key names")
+labels=b"""{"CROSS", K_AUX1},
+    {"CIRCLE", K_AUX2},
+    {"SQUARE", K_AUX3},
+    {"TRIANGLE", K_AUX4},
+    {"LTRIGGER", K_AUX5},
+    {"RTRIGGER", K_AUX6},
+    {"LANALOG_LEFT", K_AUX7},
+    {"LANALOG_RIGHT", K_AUX8},
+    {"LANALOG_UP", K_AUX9},
+    {"LANALOG_DOWN", K_AUX10},
+    """
+p.write_bytes(s.replace(anchor,labels+anchor))
+# A protocol-84 master list is shared by original and Legacy engines.
+# Record eligibility from the actual infoResponse. Never spoof PB or versions.
+change("client/client.h", "char gameName[MAX_NAME_LENGTH];         // Arnout", """char gameName[MAX_NAME_LENGTH];         // Arnout
+#ifdef __PSP2__
+    qboolean vitaOriginalVerified;
+#endif""")
+change("client/cl_main.c", "static void CL_SetServerInfo( serverInfo_t *server, const char *info, int ping ) {", """#ifdef __PSP2__
+static qboolean WetOriginalServerInfo(const char *info) {
+    const char *v;
+    if (!info || atoi(Info_ValueForKey(info,"protocol")) != PROTOCOL_VERSION) return qfalse;
+    if (Q_stricmp(Info_ValueForKey(info,"gamename"),GAMENAME_STRING)) return qfalse;
+    v=Info_ValueForKey(info,"game");
+    // Native static modules currently implement only original etmain.
+    if (*v && Q_stricmp(v,"etmain")) return qfalse;
+    v=Info_ValueForKey(info,"version");
+    // Original retail getinfo normally omits version; Legacy advertises it.
+    if (*v && Q_stricmpn(v,"ET 2.60",7)) return qfalse;
+    if (atoi(Info_ValueForKey(info,"punkbuster"))) return qfalse;
+    return qtrue;
+}
+#endif
+static void CL_SetServerInfo( serverInfo_t *server, const char *info, int ping ) {""")
+change("client/cl_main.c", "server->clients = atoi( Info_ValueForKey( info, \"clients\" ) );", """#ifdef __PSP2__
+            server->vitaOriginalVerified = WetOriginalServerInfo(info);
+#endif
+            server->clients = atoi( Info_ValueForKey( info, "clients" ) );""")
+# Local responses must populate the same fields instead of relying on a
+# subsequent ping. Preserve original protocol/game checks and ping handling.
+change("client/cl_main.c", "cls.localServers[i].gameName[0] = '\\0';           // Arnout", """cls.localServers[i].gameName[0] = '\\0';           // Arnout
+#ifdef __PSP2__
+    CL_SetServerInfo(&cls.localServers[i], infoString, -1);
+#endif""")
+change("client/cl_ui.c", 'Info_SetValueForKey( info, "gamename", server->gameName );', """#ifdef __PSP2__
+        Info_SetValueForKey(info,"vitaOriginalVerified",server->vitaOriginalVerified ? "1" : "0");
+#endif
+        Info_SetValueForKey( info, "gamename", server->gameName );""")
+# Reject even cached favorites until a new response verifies their identity.
+change("client/cl_ui.c", "FS_Read( &cls.favoriteServers, sizeof( cls.favoriteServers ), fileIn );", """FS_Read( &cls.favoriteServers, sizeof( cls.favoriteServers ), fileIn );
+#ifdef __PSP2__
+            for(int i=0;i<MAX_GLOBAL_SERVERS;++i) cls.globalServers[i].vitaOriginalVerified=qfalse;
+            for(int i=0;i<MAX_OTHER_SERVERS;++i) cls.favoriteServers[i].vitaOriginalVerified=qfalse;
+#endif""")
+change("ui/ui_main.c", "trap_LAN_GetServerInfo( ui_netSource.integer, i, info, MAX_STRING_CHARS );\n\n\t\t\tclients =", """trap_LAN_GetServerInfo( ui_netSource.integer, i, info, MAX_STRING_CHARS );
+#ifdef __PSP2__
+            if (!atoi(Info_ValueForKey(info,"vitaOriginalVerified"))) {
+                // Keep pending favorites visible to the ping scheduler.
+                if (ping > 0) trap_LAN_MarkServerVisible(ui_netSource.integer,i,qfalse);
+                continue;
+            }
+#endif
+            clients =""")
+# Original GPL PB syscalls are no-ops. Explicitly report unavailability rather
+# than claiming PB protection or participating in its authentication.
+change("client/cl_ui.c", "case UI_SET_PBCLSTATUS:\n\t\treturn 0;", """case UI_SET_PBCLSTATUS:
+#ifdef __PSP2__
+        Cvar_Set("cl_punkbuster","0");
+        Com_Printf("PunkBuster is unavailable on PS Vita. Use servers without PunkBuster.\\n");
+#endif
+        return 0;""")
+change("client/cl_ui.c", "case UI_SET_PBSVSTATUS:\n\t\treturn 0;", """case UI_SET_PBSVSTATUS:
+#ifdef __PSP2__
+        Cvar_Set("sv_punkbuster","0");
+#endif
+        return 0;""")
