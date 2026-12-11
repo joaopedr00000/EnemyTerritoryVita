@@ -239,7 +239,7 @@ void VitaLogWrite(const char *path, const char *msg)
 void VitaBootLog(const char *stage);
 void Sys_Print( const char *msg )
 {
-	VitaLogWrite("ux0:/data/ETLegacy/engine-b017.log", msg);
+	VitaLogWrite("ux0:/data/ETLegacy/engine-b018.log", msg);
 	CON_Print( msg );
 }
 
@@ -510,7 +510,7 @@ qboolean Sys_WritePIDFile(void)
 	fileHandle_t f;
 
 	// First, check if the pid file is already there
-	if (FS_FileInPathExists(com_pidfile->string))
+	if (FS_FileExists(com_pidfile->string))
 	{
 		// TODO: check if we are hijacking live pid file
 		/*
@@ -528,7 +528,7 @@ qboolean Sys_WritePIDFile(void)
 	}
 
 	f = FS_FOpenFileWrite(com_pidfile->string);
-	if (f < 0)
+	if (f <= 0)
 	{
 		Com_Printf("WARNING: can't write PID file!\n");
 		return qfalse;
@@ -556,8 +556,8 @@ main
 void VitaBootLog(const char *stage)
 {
     char msg[1200];
-    snprintf(msg, sizeof(msg), "B017: %s\n", stage);
-    VitaLogWrite("ux0:/data/ETLegacy/boot-b017.log", msg);
+    snprintf(msg, sizeof(msg), "B018: %s\n", stage);
+    VitaLogWrite("ux0:/data/ETLegacy/boot-b018.log", msg);
 }
 
 /* Same independent memory-pool query used by CelestiaVita. The figures
@@ -611,7 +611,7 @@ int wolfet_main(SceSize argc, void *argv)
         sceIoRemove("ux0:data/ETLegacy/vita3k-match.test");
         VitaBootLog("LAB: local battery match requested");
         /* Non-pure isolated local fixture only: the remote server policy is unchanged. */
-        Cbuf_AddText("set sv_pure 0\nset g_gametype 2\nset g_warmup 0\nset g_doWarmup 0\nset g_teamForceBalance 0\nset sv_maxclients 4\nset activeAction \"team b 1 0 0\"\nmap battery\n");
+        Cbuf_AddText("set fs_game " DEFAULT_MODGAME "\nset sv_pure 0\nset g_gametype 2\nset g_warmup 0\nset g_doWarmup 0\nset g_teamForceBalance 0\nset sv_maxclients 4\nset activeAction \"team b 1 0 0\"\nmap battery\n");
     }
 	VitaBootLog("entering frame loop");
 	unsigned int frames = 0;
@@ -635,7 +635,7 @@ int main(int argc, char **argv) {
 	sceIoMkdir("ux0:data/ETLegacy", 0777);
     extern void VitaCleanupStartup(void);
     VitaCleanupStartup();
-    VitaLogWrite("ux0:/data/ETLegacy/engine-b017.log", "B017: new session\n");
+    VitaLogWrite("ux0:/data/ETLegacy/engine-b018.log", "B018: new session\n");
 	VitaBootLog("application started (UI-only static VM, 160 MiB heap, extended memory requested)");
     extern void VitaCleanupReport(void);
     VitaCleanupReport();

@@ -2683,8 +2683,12 @@ void Com_SetRecommended()
 qboolean Com_CheckProfile(void)
 {
 	fileHandle_t f;
-	char         f_data[32];
+	char         f_data[32] = { 0 };
 	int          f_pid;
+#ifdef __PSP2__
+    long pidLen;
+    extern char fs_gamedir[MAX_OSPATH];
+#endif
 
 	// let user override this
 	if (com_ignorecrash->integer)
@@ -2692,13 +2696,33 @@ qboolean Com_CheckProfile(void)
 		return qtrue;
 	}
 
+#ifdef __PSP2__
+    /* PID markers belong to the writable profile directory, never to a
+     * fallback mod or a downloaded PK3. */
+    if (!FS_FileExists(com_pidfile->string))
+        return qtrue;
+    pidLen = FS_SV_FOpenFileRead(va("%s/%s", fs_gamedir, com_pidfile->string), &f);
+    if (pidLen <= 0 || pidLen >= (long)sizeof(f_data)) {
+        if (f) FS_FCloseFile(f);
+        return qfalse;
+    }
+#else
 	if (FS_FOpenFileRead(com_pidfile->string, &f, qtrue) <= 0)
+#endif
+#ifdef __PSP2__
+    { /* valid marker opened above */ }
+#else
 	{
 		// no profile found, we're ok
 		return qtrue;
 	}
+#endif
 
+#ifdef __PSP2__
+    if (FS_Read(f_data, pidLen, f) != pidLen)
+#else
 	if (FS_Read(&f_data, sizeof(f_data) - 1, f) < 0)
+#endif
 	{
 		// b0rk3d!
 		FS_FCloseFile(f);

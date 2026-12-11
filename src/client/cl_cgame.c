@@ -1167,6 +1167,15 @@ void CL_InitCGame(void)
 	mapname = Info_ValueForKey(info, "mapname");
 	Com_sprintf(cl.mapname, sizeof(cl.mapname), "maps/%s.bsp", mapname);
 
+    /* Defense in depth: local and remote loads must select the Legacy family. */
+#ifdef __PSP2__
+    if (Q_stricmp(Cvar_VariableString("fs_game"), DEFAULT_MODGAME) &&
+        Q_stricmp(Cvar_VariableString("fs_game"), "legacy"))
+    {
+        Com_Error(ERR_DROP, "Unsupported native cgame mod on Vita");
+        return;
+    }
+#endif
 	// load the dll
 #ifdef __PSP2__
     extern void VitaBootLog(const char *);

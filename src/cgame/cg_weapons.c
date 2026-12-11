@@ -896,7 +896,7 @@ static qboolean CG_ParseWeaponConfig(const char *filename, weaponInfo_t *wi)
 
 	if (i != MAX_WP_ANIMATIONS)
 	{
-		CG_Printf("CG_ParseWeaponConfig: Error parsing weapon animation file: %s\n", filename);
+		CG_Printf("CG_ParseWeaponConfig: Error parsing weapon animation file: %s (complete rows %d/%d, newfmt %d)\n", filename, i, MAX_WP_ANIMATIONS, newfmt);
 		return qfalse;
 	}
 

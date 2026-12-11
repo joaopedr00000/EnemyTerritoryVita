@@ -794,6 +794,20 @@ void CL_ParseGamestate(msg_t *msg)
 	// read the checksum feed
 	clc.checksumFeed = MSG_ReadLong(msg);
 
+#ifdef __PSP2__
+    /* A desktop mod's DLL cannot be executed on ARM. Do not download its
+     * assets or interpret its snapshots with the bundled Legacy module. */
+    {
+        const char *systemInfo = cl.gameState.stringData + cl.gameState.stringOffsets[CS_SYSTEMINFO];
+        const char *mod = Info_ValueForKey(systemInfo, "fs_game");
+        if (Q_stricmp(mod, DEFAULT_MODGAME) && Q_stricmp(mod, "legacy"))
+        {
+            Com_Printf("Vita: unsupported native client module for mod '%s'\n", *mod ? mod : "etmain");
+            Com_Error(ERR_DROP, "This Vita build supports Legacy only. Choose a Legacy server or host a local match.");
+            return;
+        }
+    }
+#endif
 	// parse serverId and other cvars
 	CL_SystemInfoChanged();
 

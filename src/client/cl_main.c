@@ -692,6 +692,20 @@ void CL_Disconnect(qboolean showMainMenu)
         return;
     }
 #endif
+#ifdef __PSP2__
+    /* A detached HTTP transfer already left the UI alive and disconnected.
+     * Restore the normal search path without destroying that UI a second
+     * time when reconnecting. Active game disconnects still restart normally. */
+    if (uivm && cls.state == CA_DISCONNECTED && showMainMenu &&
+        !com_sv_running->integer &&
+        Q_stricmp(Cvar_VariableString("fs_game"), DEFAULT_MODGAME))
+    {
+        Cvar_Set("fs_game", DEFAULT_MODGAME);
+        FS_Restart(0);
+        Com_Printf("Vita: restored menu filesystem without redundant UI restart\n");
+        return;
+    }
+#endif
 	// don't try a restart if uivm is NULL, as we might be in the middle of a restart already
 	if (uivm && (cls.state > CA_DISCONNECTED
 #ifdef __PSP2__
