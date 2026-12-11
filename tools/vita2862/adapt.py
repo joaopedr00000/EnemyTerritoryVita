@@ -58,22 +58,6 @@ for path in paths:
 # Preserve upstream's version.c and use a unique, truthful downstream build ID.
 # Do not reuse any official binary's identifier, or disable server validation.
 # A generated header is produced at compile time, not committed.
-p=pathlib.Path("tools/vita2862/build-version.py")
-p.write_text(r'''import datetime, hashlib, pathlib, subprocess
-sha=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
-uid=hashlib.sha256(("EnemyTerritoryVita:"+sha).encode()).hexdigest()
-header=pathlib.Path("include/version_generated.h")
-header.parent.mkdir(exist_ok=True)
-header.write_text("#ifndef INCLUDE_VERSION_GENERATED_H\\n#define INCLUDE_VERSION_GENERATED_H\\n"
-  '#define ETL_BUILD_VERSION "2.86.2-vita-'+sha[:12]+'"\\n'
-  '#define ETL_BUILD_VERSION_SHORT "2.86.2-vita"\\n'
-  '#define ETL_BUILD_VERSION_INT 286020001\\n'
-  '#define ETL_BUILD_PRODUCT_VERSION 2,86,2,1\\n'
-  '#define ETL_BUILD_PRODUCT_VERSION_STR "2.86.2.1"\\n'
-  '#define ETL_BUILD_TIME "'+datetime.datetime.now(datetime.timezone.utc).isoformat()+'"\\n'
-  '#define ETL_BUILD_FEATURES "vita, experimental"\\n'
-  '#define ETL_BUILD_VERSION_ID "'+uid+'"\\n#endif\\n')
-''')
 # Upstream CMake uses canonical shared sources, not duplicated 2.76 copies.
 # Compile shared files into separate objects per VM to preserve preprocessor ABI.
 for kind in ["cgame","game","ui"]:
@@ -102,6 +86,75 @@ s=s.replace("$(INCLUDE) -D__PSP2__", "$(INCLUDE) -Iinclude -Isrc/sys -Isrc/qcomm
 s=s.replace("-DPRODUCT_VERSION=\\\"1.36_GIT_ba68b99c-2018-01-23\\\" ", "")
 s=s.replace("LIBS = -lvitaGL","LIBS = -lcjson -lvitaGL")
 pathlib.Path("Makefile").write_text(s)
-import py_compile
-py_compile.compile("tools/vita2862/build-version.py", cfile="/tmp/vita-build-version.pyc", doraise=True)
+
+# Second pass: explicit adaptations for the actual ARM compiler diagnostics.
+# Keep the modern shared headers and wire protocol, adapt the console boundary.
+def change(path, old, new):
+    edit(path, lambda s: replace(s,old,new))
+def source_from_port(path):
+    subprocess.run(["git","checkout",port,"--",path],check=True)
+
+# The version generator is a standalone source file (no nested escaping).
+# Restore exact platform-only zip/GL glue from the already working port.
+for path in ["src/renderercommon/qgl.h","src/qcommon/unzip.c","src/qcommon/unzip.h","src/qcommon/ioapi.c","src/qcommon/ioapi.h","src/sys/sys_loadlib.h"]:
+    source_from_port(path)
+change("src/rendererGLES/tr_local.h",'#include "GLES/gl.h"\n\n#include "GLES/glext.h"','#ifdef __PSP2__\n#include "../renderercommon/qgl.h"\n#else\n#include "GLES/gl.h"\n#include "GLES/glext.h"\n#endif')
+# SDL platform includes must not be pulled into the native Vita platform.
+change("src/sdl/sdl_defs.h","#include <SDL2/SDL.h>","#ifndef __PSP2__\n#include <SDL2/SDL.h>")
+change("src/sdl/sdl_defs.h","#endif // #ifndef INCLUDE_SDLDEF_H","#endif /* !__PSP2__ */\n#endif // #ifndef INCLUDE_SDLDEF_H")
+# Reconcile partial UI hunks with modern function declarations.
+edit("src/ui/ui_main.c", lambda s: s.replace('#include "ui_local.h"','#include "ui_local.h"\n#ifdef __PSP2__\nextern void VitaBootLog(const char *);\nstatic qboolean UI_VitaLegacyServer(const char *info) {\n const char *mod = Info_ValueForKey(info, "game");\n return !Q_stricmp(mod,"legacy") || !Q_stricmp(mod,"legacyvita");\n}\n#endif',1) if "static qboolean UI_VitaLegacyServer(" not in s else s.replace('#include "ui_local.h"','#include "ui_local.h"\nextern void VitaBootLog(const char *);',1))
+edit("src/client/cl_ui.c",lambda s:s.replace('#include "client.h"','#include "client.h"\n#ifdef __PSP2__\nextern void VitaBootLog(const char *);\n#endif',1))
+# Use canonical 2.86.2 i18n implementation per VM and engine; EDV is a
+# conditional upstream translation unit, not mandatory to multiplayer.
+for kind in ["ui","cgame","game"]:
+    path="src/"+kind+"/Makefile"
+    def module(s):
+        if kind in ("ui","cgame"):
+            s=s.replace("SHARED_SRC := ","SHARED_SRC := ../qcommon/i18n.c ",1)
+        if kind=="cgame":
+            s=s.replace("$(wildcard $(dir)/*.c)","$(filter-out ./cg_camera.c,$(wildcard $(dir)/*.c))")
+        return s
+    edit(path,module)
+# The native libc import macro must not expand the modern entity free callback.
+for path in pathlib.Path("src/game").glob("*.[ch]"):
+    s=path.read_text()
+    t=re.sub(r'(?<=->)free\b','freeCallback',s)
+    t=re.sub(r'(?<=\.)free\b','freeCallback',t)
+    t=re.sub(r'\(\*free\)(?=\(gentity_t)', '(*freeCallback)',t)
+    if t!=s: path.write_text(t)
+# Use the actual modern pointer-based network ABI. Local values below retain
+# the proven socket implementation, not the old engine wire protocol.
+p="src/psp2/net_psp2.c"
+change(p,"qboolean NET_CompareBaseAdr (netadr_t a, netadr_t b)","qboolean NET_CompareBaseAdr (const netadr_t *ap, const netadr_t *bp)")
+change(p,"return NET_CompareBaseAdrMask(a, b, -1);","return NET_CompareBaseAdrMask(*ap, *bp, -1);")
+change(p,"NET_AdrToString (netadr_t a)\n{","NET_AdrToString (const netadr_t *ap)\n{\n netadr_t a = *ap;")
+change(p,"NET_CompareAdr (netadr_t a, netadr_t b)\n{","NET_CompareAdr (const netadr_t *ap, const netadr_t *bp)\n{\n netadr_t a=*ap, b=*bp;")
+change(p,"NET_CompareBaseAdr(a, b)","NET_CompareBaseAdr(ap, bp)")
+change(p,"NET_IsLocalAddress( netadr_t adr ) {\n\treturn adr.type","NET_IsLocalAddress( const netadr_t *adr ) {\n\treturn adr->type")
+change(p,"NET_AdrToString (*net_from)","NET_AdrToString (net_from)")
+change(p,"Sys_SendPacket( int length, const void *data, netadr_t to ) {","Sys_SendPacket( int length, const void *data, const netadr_t *addrTo ) {\n netadr_t to=*addrTo;")
+change(p,"Sys_IsLANAddress( netadr_t adr ) {","Sys_IsLANAddress( const netadr_t *address ) {\n netadr_t adr=*address;")
+change(p,"CL_PacketEvent(from, &netmsg);","CL_PacketEvent(&from, &netmsg);")
+change(p,"void NET_Sleep(int msec)","void NET_Sleep(int64_t usec)")
+change(p,"if(msec < 0)\n\t\tmsec = 0;","if(usec < 0)\n\t\tusec = 0;")
+change(p,"timeout.tv_sec = msec/1000;\n\ttimeout.tv_usec = (msec%1000)*1000;","timeout.tv_sec = usec/1000000;\n\ttimeout.tv_usec = usec%1000000;")
+edit(p,lambda s:s+'''
+const char *NET_AdrToStringNoPort(const netadr_t *a)
+{
+ static char buf[NET_ADDRSTRMAXLEN];
+ if (a->type != NA_IP) return NET_AdrToString(a);
+ Com_sprintf(buf,sizeof(buf),"%u.%u.%u.%u",a->ip[0],a->ip[1],a->ip[2],a->ip[3]);
+ return buf;
+}
+''')
+# Keep the existing platform exit lifecycle, using the new declaration.
+change("src/sys/sys_local.h","#ifdef _WIN32\nNORETURN_MSVC void Sys_PlatformExit(int code) _attribute((noreturn));","#ifdef __PSP2__\nvoid Sys_PlatformExit(int code);\n#elif defined(_WIN32)\nNORETURN_MSVC void Sys_PlatformExit(int code) _attribute((noreturn));")
+change("src/psp2/sys_psp2.c","Sys_PlatformExit( void )","Sys_PlatformExit(int code)")
+change("src/psp2/sys_main.c","Sys_PlatformExit( );","Sys_PlatformExit(exitCode);")
+change("src/psp2/sys_psp2.c","Sys_RandomBytes(byte *string, int len)","Sys_RandomBytes(void *string, int len)")
+edit("src/psp2/sys_main.c",lambda s:re.sub(r'intptr_t \(QDECL \*\*entryPoint\)\(intptr_t, \.\.\.\)',"VM_EntryPoint_t *entryPoint",s).replace("*entryPoint = vita_ui_vmMain;", "*entryPoint = (VM_EntryPoint_t)vita_ui_vmMain;"))
+# The engine must not build the Unix socket backend alongside the Vita one.
+edit("Makefile",lambda s:s.replace("src/qcommon/dl_main_android.c","src/qcommon/net_ip.c src/qcommon/dl_main_android.c",1).replace("src/qcommon/i18n.c $(wildcard src/qcommon/i18n_*.c) ","").replace("-DFEATURE_RENDERER_GLES","-DBUNDLED_MINIZIP -DFEATURE_RENDERER_GLES",1))
+
 print("Imported",len(applied),"Vita hunks; pending",len(rejected),"reconciliation; skipped",len(skipped),"nonplatform hunks.")

@@ -18,6 +18,7 @@ git checkout "$port" -- src/psp2 Makefile src/cgame/Makefile src/game/Makefile s
 mkdir -p tools/vita2862
 git show "$repo_bootstrap:tools/vita2862/adapt.py" > tools/vita2862/adapt.py
 git show "$repo_bootstrap:tools/vita2862/README.md" > tools/vita2862/README.md
+git show "$repo_bootstrap:tools/vita2862/build-version.py" > tools/vita2862/build-version.py
 python3 tools/vita2862/adapt.py "$old" "$port" "$report"
 # Record exactly which upstream files have been adapted; never resolve conflicts by choosing the old source wholesale.
 git diff --stat "$target" > "$report/adapted-stat.txt"

@@ -59,6 +59,7 @@ jobs:
           cd "$RUNNER_TEMP/modern"
           python3 tools/vita2862/build-version.py
           cp include/version_generated.h "$GITHUB_WORKSPACE/modern-report/"
+          printf '#include "version_generated.h"\n#ifndef ETL_BUILD_VERSION_ID\n#error missing version\n#endif\n' | arm-vita-eabi-gcc -E -Iinclude -x c - > /dev/null
           export VITASDK=/home/runner/vitasdk
           report="$GITHUB_WORKSPACE/modern-report"
           failed=0
