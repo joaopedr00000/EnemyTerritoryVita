@@ -146,7 +146,10 @@ for sec in $(seq 1 "$limit"); do
     if (( count >= windows )) && grep -q 'CG_INIT returned' "$BOOT"; then
       if [[ "$CASE" == reconnect ]]; then
         grep -q 'LAB: disconnect and second map requested' "$BOOT"
+        grep -q 'LAB: disconnected frame completed; starting radar' "$BOOT"
+        grep -q 'LOADING.*maps/radar.bsp' "$ENGINE"
         [[ "$(grep -c 'CG_INIT returned' "$BOOT")" -ge 2 ]]
+        [[ "$(awk '/LAB: disconnected frame completed; starting radar/{seen=1} seen && /GAMEPLAY: spawned player, advancing snapshots and active draws for 10 seconds/{n++} END{print n+0}' "$BOOT")" -ge 3 ]]
       fi
       if [[ "$CASE" == radar-pure ]]; then
         grep -q 'Connected to a pure server' "$ENGINE"

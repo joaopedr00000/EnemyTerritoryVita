@@ -982,4 +982,35 @@ edit("src/psp2/sys_main.c",vita_local_pure_module)
 # connection banner. The branch is reached only after all upstream checks.
 edit("src/server/sv_client.c",lambda s:replace(s,"\t\t\tcl->pureAuthentic = 1;","\t\t\tcl->pureAuthentic = 1;\n#ifdef __PSP2__\n            Com_Printf(\"Vita pure: server accepted verified package references\\n\");\n#endif"))
 
+# B030 reconnect repair: SV_Shutdown calls CL_Disconnect(qfalse) itself,
+# before CL_VitaDisconnectAndFlush can set its guard. Never restart the
+# UI from that nested call during Com_Error. Let the single full flush
+# restart it after server, renderer, VM and hunk teardown.
+edit("src/client/cl_main.c",lambda s:replace(s,"&& !vitaDisconnectForFlush","&& !vitaDisconnectForFlush && !com_errorEntered"))
+# The disconnect command intentionally longjmps out of command execution.
+# Schedule the second map only on a subsequent live, disconnected frame
+# after normal UI and renderer startup, not in the same command batch.
+def vita_lab_reconnect_stage(s):
+    s=replace(s,'Cvar_Set("vita_lab_reconnect","0");\n                  VitaBootLog("LAB: disconnect and second map requested");\n                  Cbuf_AddText("disconnect\\nset sv_pure 0\\nset activeAction \\"team b 1 0 0\\"\\nmap radar\\n");','''Cvar_Set("vita_lab_reconnect","2");
+                  VitaBootLog("LAB: disconnect and second map requested");
+                  Cbuf_AddText("disconnect\\n");''')
+    return s
+edit("src/client/cl_cgame.c",vita_lab_reconnect_stage)
+def vita_lab_after_disconnect(s):
+    start=s.index("void CL_Frame(int msec)\n{")
+    anchor="\tif (cls.state == CA_DISCONNECTED && !(cls.keyCatchers & KEYCATCH_UI)"
+    i=s.index(anchor,start)
+    return s[:i]+'''#ifdef __PSP2__
+    if (Cvar_VariableIntegerValue("vita_lab_reconnect")==2 &&
+        cls.state==CA_DISCONNECTED && !com_sv_running->integer &&
+        cls.rendererStarted && cls.uiStarted && uivm && !com_errorEntered) {
+        extern void VitaBootLog(const char *);
+        Cvar_Set("vita_lab_reconnect","0");
+        VitaBootLog("LAB: disconnected frame completed; starting radar");
+        Cbuf_AddText("set sv_pure 0\\nset activeAction \\"team b 1 0 0\\"\\nmap radar\\n");
+    }
+#endif
+'''+s[i:]
+edit("src/client/cl_main.c",vita_lab_after_disconnect)
+
 print("Imported",len(applied),"Vita hunks; pending",len(rejected),"reconciliation; skipped",len(skipped),"nonplatform hunks.")
