@@ -689,4 +689,72 @@ def vita_zone_budget(s):
     return s
 edit("src/qcommon/common.c",vita_zone_budget)
 
+# B030 second runtime repair. Bound transient texture buffers to the actual
+# request and release decoded image storage after synchronous texture upload.
+# This avoids retaining the high-water CPU allocations during class loading.
+def vita_image_buffers(s):
+    begin=s.index("void *R_GetImageBuffer(int size, bufferMemType_t bufferType, const char *filename)\n{")
+    end=s.index("\n}\n",begin)+2
+    s=s[:begin]+'''void *R_GetImageBuffer(int size, bufferMemType_t bufferType, const char *filename)
+{
+    if (size <= 0 || (unsigned)bufferType >= BUFFER_MAX_TYPES) {
+        Ren_Drop("R_GetImageBuffer: invalid request %d for %s",size,filename);
+        return NULL;
+    }
+    if (!imageBufferPtr[bufferType] || imageBufferSize[bufferType] < size) {
+        if (imageBufferPtr[bufferType]) Com_Dealloc(imageBufferPtr[bufferType]);
+        imageBufferPtr[bufferType]=NULL;
+        imageBufferSize[bufferType]=0;
+        imageBufferPtr[bufferType]=Com_Allocate(size);
+        if (!imageBufferPtr[bufferType]) {
+            Ren_Drop("R_GetImageBuffer: unable to allocate %d bytes for %s",size,filename);
+            return NULL;
+        }
+        imageBufferSize[bufferType]=size;
+    }
+    return imageBufferPtr[bufferType];
+}'''+s[end:]
+    # The upstream resample buffer was sized at 16 bytes per RGBA pixel.
+    s=s.replace("sizeof(unsigned) * scaled_width * scaled_height * 4","sizeof(unsigned) * scaled_width * scaled_height")
+    anchor="image = R_CreateImage(name, pic, width, height, mipmap, allowPicmip, glWrapClampMode);"
+    if not re.search(re.escape(anchor)+r"\s*#ifdef __PSP2__\s*(?://[^\n]*\n\s*)?R_FreeImageBuffer\(\);",s):
+        s=replace(s,anchor,anchor+"\n#ifdef __PSP2__\n    R_FreeImageBuffer();\n#endif")
+    s=replace(s,'Ren_Drop("Image loader failed\\n");','Ren_Drop("Image loader failed: %s\\n", localName);')
+    return s
+edit("src/rendererGLES/tr_image.c",vita_image_buffers)
+# In a JPEG failure report the filename and original dimensions before the
+# library frees its decoder state. Never turn a failed decode into success.
+edit("src/renderercommon/tr_image_jpg.c",lambda s:replace(s,"\t\t// There was an error in jpeg decompression. Abort.\n\t\treturn qfalse;","\t\tRen_Warning(\"JPEG decode failed: %s\\n\", data->name);\n\t\treturn qfalse;"))
+# MD3 surface offsets in external assets need not be naturally aligned.
+# ARM code must not assume word alignment when traversing disk structs.
+# Mark the serialized MD3 records packed on Vita only, preserving their
+# exact disk sizes. Do not byte-swap counts heuristically or bypass limits.
+def vita_md3_layout(s):
+    types={"md3Frame_t":56,"md3Tag_t":112,"md3Surface_t":108,"md3Shader_t":68,
+           "md3Triangle_t":12,"md3St_t":8,"md3XyzNormal_t":8,"md3Header_t":108}
+    for typ,n in types.items():
+        pat=r"} "+typ+r";"
+        replacement="#ifdef __PSP2__\n} __attribute__((packed)) "+typ+";\n#else\n} "+typ+";\n#endif"
+        s=replace(s,"} "+typ+";",replacement)
+    return s
+edit("src/qcommon/qfiles.h",vita_md3_layout)
+edit("Makefile",lambda s:replace(s,"-mfpu=neon -mcpu=cortex-a9","-mfpu=neon -mcpu=cortex-a9 -mno-unaligned-access"))
+# Record alignment and the real model filename when a surface count fails;
+# protect against integer overflow without weakening existing triangle limits.
+def vita_md3_diagnostics(s):
+    anchor="if (surf->numTriangles * 3 > SHADER_MAX_INDEXES)"
+    i=s.index("static qboolean R_LoadMD3(model_t *mod, int lod, void *buffer, const char *name)\n{")
+    j=s.index("\n/**",i)
+    part=s[i:j]
+    part=replace(part,anchor,"if (surf->numTriangles < 0 || surf->numTriangles > SHADER_MAX_INDEXES / 3)")
+    part=replace(part,'Ren_Drop("R_LoadMD3: %s has more than %i triangles on a surface (%i)",','''#ifdef __PSP2__
+            Ren_Warning("MD3 surface %d alignment=%u offset=%u end=%d verts=%d triangles=%d\\n",
+                i,(unsigned)((uintptr_t)surf & 3u),
+                (unsigned)((byte *)surf-(byte *)mod->model.md3[lod]),
+                surf->ofsEnd,surf->numVerts,surf->numTriangles);
+#endif
+            Ren_Drop("R_LoadMD3: %s has more than %i triangles on a surface (%i)",''')
+    return s[:i]+part+s[j:]
+edit("src/rendererGLES/tr_model.c",vita_md3_diagnostics)
+
 print("Imported",len(applied),"Vita hunks; pending",len(rejected),"reconciliation; skipped",len(skipped),"nonplatform hunks.")
