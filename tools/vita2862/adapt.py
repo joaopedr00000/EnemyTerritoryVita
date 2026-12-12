@@ -757,4 +757,74 @@ def vita_md3_diagnostics(s):
     return s[:i]+part+s[j:]
 edit("src/rendererGLES/tr_model.c",vita_md3_diagnostics)
 
+# B030 third runtime repair: the six map cases now reach class textures,
+# but newlib fails on 2-4 MiB allocations despite free system USER memory.
+# Give transient decoder buffers independently owned kernel memory blocks.
+# Do not enlarge the reserved newlib heap or consume GPU CDRAM.
+def vita_decoder_memblocks(s):
+    s=replace(s,'#include <vitaGL.h>','#include <vitaGL.h>\n#include <psp2/kernel/sysmem.h>')
+    anchor="void *R_GetImageBuffer(int size, bufferMemType_t bufferType, const char *filename)\n{"
+    s=replace(s,anchor,'''static SceUID vitaImageBlocks[BUFFER_MAX_TYPES];
+static void VitaFreeImageSlot(int slot)
+{
+    if (!imageBufferPtr[slot]) return;
+    if (vitaImageBlocks[slot] >= 0)
+        sceKernelFreeMemBlock(vitaImageBlocks[slot]);
+    else
+        Com_Dealloc(imageBufferPtr[slot]);
+    vitaImageBlocks[slot]=-1;
+    imageBufferPtr[slot]=NULL;
+    imageBufferSize[slot]=0;
+}
+
+void *R_GetImageBuffer(int size, bufferMemType_t bufferType, const char *filename)
+{''')
+    s=replace(s,'''        if (imageBufferPtr[bufferType]) Com_Dealloc(imageBufferPtr[bufferType]);
+        imageBufferPtr[bufferType]=NULL;
+        imageBufferSize[bufferType]=0;
+        imageBufferPtr[bufferType]=Com_Allocate(size);''','''        VitaFreeImageSlot(bufferType);
+        vitaImageBlocks[bufferType]=-1;
+        if (size >= 256*1024 && size <= 16*1024*1024) {
+            SceKernelFreeMemorySizeInfo info={0};
+            unsigned rounded=((unsigned)size+4095u)&~4095u;
+            info.size=sizeof(info);
+            /* Reserve at least 32 MiB outside the heap for modules and system. */
+            if (sceKernelGetFreeMemorySize(&info)>=0 &&
+                info.size_user >= rounded+32u*1024u*1024u) {
+                SceUID uid=sceKernelAllocMemBlock("ETLImage",SCE_KERNEL_MEMBLOCK_TYPE_USER_RW,rounded,NULL);
+                if (uid>=0) {
+                    void *base=NULL;
+                    if (sceKernelGetMemBlockBase(uid,&base)>=0 && base) {
+                        imageBufferPtr[bufferType]=base;
+                        vitaImageBlocks[bufferType]=uid;
+                    } else sceKernelFreeMemBlock(uid);
+                }
+            }
+        }
+        if (!imageBufferPtr[bufferType])
+            imageBufferPtr[bufferType]=Com_Allocate(size);''')
+    start=s.index("void R_FreeImageBuffer(void)\n{")
+    end=s.index("\n}\n",start)+2
+    s=s[:start]+'''void R_FreeImageBuffer(void)
+{
+    int slot;
+    for (slot=0;slot<BUFFER_MAX_TYPES;slot++) VitaFreeImageSlot(slot);
+}'''+s[end:]
+    return s
+edit("src/rendererGLES/tr_image.c",vita_decoder_memblocks)
+# Decode large character JPEGs directly at half resolution using libjpeg's
+# scaled IDCT. A 1024x1024 RGBA image becomes a 512x512 1 MiB buffer.
+# UI, fonts, map lightmaps, and smaller character images remain unchanged.
+edit("src/renderercommon/tr_image_jpg.c",lambda s:replace(s,"\tcinfo.out_color_space = JCS_RGB;",'''\tcinfo.out_color_space = JCS_RGB;
+#ifdef __PSP2__
+    if (!Q_stricmpn(data->name,"models/players/",15) &&
+        (cinfo.image_width>512 || cinfo.image_height>512)) {
+        cinfo.scale_num=1;
+        cinfo.scale_denom=2;
+    }
+#endif'''))
+# Limit live texture conversion allocations for picmip-eligible world/character
+# art while preserving the existing no-compress and lightmap exceptions.
+edit("src/rendererGLES/tr_image.c",lambda s:s.replace("(r_textureBits->integer == 0 && picmip && !lightMap)","(picmip && !lightMap && !noCompress)"))
+
 print("Imported",len(applied),"Vita hunks; pending",len(rejected),"reconciliation; skipped",len(skipped),"nonplatform hunks.")
