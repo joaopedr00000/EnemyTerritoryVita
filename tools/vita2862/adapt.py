@@ -1088,4 +1088,166 @@ def vita_tls_guard(s):
     return s
 edit("src/psp2/dll_psp2.c",vita_tls_guard)
 
+
+# B031: user-accessible, single-VPK laboratory. The automation fixture and
+# the in-game buttons share the same whitelist and native engine path.
+def vita_device_lab(s):
+    i=s.index('    SceUID lab = sceIoOpen("ux0:data/ETLegacy/vita3k-match.test"')
+    j=s.index('\tVitaBootLog("entering frame loop");',i)
+    s=s[:i]+r'''    Cvar_Set("vita_lab_status","Select a test from LABORATORY");
+    Cvar_Set("vita_lab_request","");
+    SceUID lab = sceIoOpen("ux0:data/ETLegacy/vita3k-match.test", SCE_O_RDONLY, 0);
+    if (lab >= 0) {
+        char mode[32]={0};
+        sceIoRead(lab,mode,sizeof(mode)-1);
+        sceIoClose(lab);
+        sceIoRemove("ux0:data/ETLegacy/vita3k-match.test");
+        VitaLabBegin(mode);
+    }
+'''+s[j:]
+    s=replace(s,"int wolfet_main(SceSize argc, void *argv)",r'''
+static char vitaLabMode[32];
+static int vitaLabStart, vitaLabFrames, vitaLabSerial;
+static void VitaLabReport(const char *status)
+{
+    char line[160];
+    Cvar_Set("vita_lab_status",status);
+    snprintf(line,sizeof(line),"LAB B031: %s\n",status);
+    VitaLogWrite("ux0:/data/ETLegacy/laboratory-b031.log",line);
+    VitaBootLog(status);
+}
+static void VitaLabBegin(const char *mode)
+{
+    char cmd[512], stage[96];
+    const char *map;
+    int pure;
+    if (!strcmp(mode,"cancel")) {
+        vitaLabMode[0]=0;
+        Cvar_Set("vita_lab_reconnect","0");
+        Cvar_Set("vita_lab_ime","0");
+        VitaLabReport("CANCELLED - return to menu to select another test");
+        return;
+    }
+    if (vitaLabMode[0]) return;
+    if (!strcmp(mode,"menu")) {
+        Cvar_Set("vita_lab_menu","1");
+        return;
+    }
+    if (strcmp(mode,"boot") && strcmp(mode,"ime") &&
+        strcmp(mode,"battery") && strcmp(mode,"radar") &&
+        strcmp(mode,"goldrush") && strcmp(mode,"radar-pure") &&
+        strcmp(mode,"reconnect") && strcmp(mode,"soak")) return;
+    Q_strncpyz(vitaLabMode,mode,sizeof(vitaLabMode));
+    vitaLabStart=Sys_Milliseconds();
+    vitaLabFrames=0;
+    Cvar_Set("vita_lab_windows","0");
+    Cvar_Set("vita_lab_serial",va("%d",++vitaLabSerial));
+    Cvar_Set("vita_lab_reconnect",!strcmp(mode,"reconnect")?"1":"0");
+    snprintf(stage,sizeof(stage),"RUNNING: %s",mode);
+    VitaLabReport(stage);
+    if (!strcmp(mode,"boot")) return;
+    if (!strcmp(mode,"ime")) {
+        VitaBootLog("LAB: opening real connect-to-IP menu");
+        Cvar_Set("vita_lab_ime","1");
+        VitaLabReport("IME: manually verify typing, confirm and cancel");
+        vitaLabMode[0]=0;
+        return;
+    }
+    map=(!strcmp(mode,"radar") || !strcmp(mode,"radar-pure"))?"radar":
+        (!strcmp(mode,"goldrush") || !strcmp(mode,"reconnect") || !strcmp(mode,"soak"))?"goldrush":"battery";
+    pure=!strcmp(mode,"radar-pure");
+    snprintf(stage,sizeof(stage),"LAB: local %s pure=%d requested",map,pure);
+    VitaBootLog(stage);
+    snprintf(cmd,sizeof(cmd),"set fs_game legacy\nset sv_pure %d\nset g_gametype 2\nset g_warmup 0\nset g_doWarmup 0\nset g_teamForceBalance 0\nset sv_maxclients 4\nset activeAction \"team b 1 0 0\"\nmap %s\n",pure,map);
+    Cbuf_AddText(cmd);
+}
+static void VitaLabFrame(void)
+{
+    char request[32], status[128];
+    int windows, goal, elapsed;
+    Cvar_VariableStringBuffer("vita_lab_request",request,sizeof(request));
+    if (request[0]) {
+        Cvar_Set("vita_lab_request","");
+        VitaLabBegin(request);
+    }
+    if (!vitaLabMode[0]) return;
+    ++vitaLabFrames;
+    elapsed=Sys_Milliseconds()-vitaLabStart;
+    windows=Cvar_VariableIntegerValue("vita_lab_windows");
+    goal=!strcmp(vitaLabMode,"soak")?18:!strcmp(vitaLabMode,"reconnect")?6:3;
+    if ((!strcmp(vitaLabMode,"boot") && vitaLabFrames>=600) ||
+        (strcmp(vitaLabMode,"boot") && windows>=goal)) {
+        snprintf(status,sizeof(status),"COMPLETED: %s (%d windows / %d frames)",vitaLabMode,windows,vitaLabFrames);
+    } else if (elapsed>(!strcmp(vitaLabMode,"soak")?1200000:600000)) {
+        snprintf(status,sizeof(status),"TIMEOUT: %s (%d windows)",vitaLabMode,windows);
+    } else return;
+    VitaLabReport(status);
+    Cvar_Set("vita_lab_reconnect","0");
+    vitaLabMode[0]=0;
+}
+
+int wolfet_main(SceSize argc, void *argv)''')
+    s=replace(s,"\t\tCom_Frame( );","\t\tCom_Frame( );\n        VitaLabFrame();")
+    return s.replace("B030","B031").replace("b030","b031")
+edit("src/psp2/sys_main.c",vita_device_lab)
+edit("src/psp2/vita_cleanup.c",lambda s:replace(s,"#define BUILD 30u","#define BUILD 31u"))
+def vita_device_lab_windows(s):
+    s=replace(s,"static int start=-1,last=-1,count=0,windows=0;",
+              """static int start=-1,last=-1,count=0,windows=0,serial=-1;
+      int currentSerial=Cvar_VariableIntegerValue("vita_lab_serial");
+      if (serial!=currentSerial) {
+          serial=currentSerial;start=last=-1;count=windows=0;
+      }""")
+    return replace(s,"start=last;count=0;++windows;",
+                   'start=last;count=0;++windows;\n              Cvar_Set("vita_lab_windows",va("%d",windows));')
+edit("src/client/cl_cgame.c",vita_device_lab_windows)
+# The normal main menu retains its buttons and gains a dedicated launcher.
+def vita_device_lab_menu(s):
+    s=replace(s,"// Version //",r'''
+    BUTTON( 6, 360, MENU_WIDTH-12, 26, "LABORATORY", .26, 18, close main ; open vita_laboratory )
+
+// Version //''')
+    s+=r'''
+
+menuDef {
+    name "vita_laboratory"
+    visible 0
+    fullscreen 0
+    rect $evalint(__WINDOW_WIDTH/2-188) 40 376 380
+    style WINDOW_STYLE_FILLED
+    backcolor .06 .08 .07 .98
+    border WINDOW_BORDER_FULL
+    bordercolor .4 .5 .4 1
+    onEsc { close vita_laboratory ; open main }
+    SUBWINDOW( 0, 0, 376, 380, "VITA LABORATORY - B031" )
+    BUTTON( 12, 26, 170, 30, "BOOT / 600 FRAMES", .24, 20, setcvar vita_lab_request boot )
+    BUTTON( 194, 26, 170, 30, "NATIVE KEYBOARD", .24, 20, close vita_laboratory ; open main ; setcvar vita_lab_request ime )
+    BUTTON( 12, 64, 170, 30, "BATTERY (MAP)", .25, 20, close vita_laboratory ; open main ; setcvar vita_lab_request battery )
+    BUTTON( 194, 64, 170, 30, "RADAR", .28, 20, close vita_laboratory ; open main ; setcvar vita_lab_request radar )
+    BUTTON( 12, 102, 170, 30, "GOLD RUSH", .28, 20, close vita_laboratory ; open main ; setcvar vita_lab_request goldrush )
+    BUTTON( 194, 102, 170, 30, "RADAR PURE (LOCAL)", .23, 20, close vita_laboratory ; open main ; setcvar vita_lab_request radar-pure )
+    BUTTON( 12, 140, 170, 30, "RECONNECT", .27, 20, close vita_laboratory ; open main ; setcvar vita_lab_request reconnect )
+    BUTTON( 194, 140, 170, 30, "SOAK / 180s", .26, 20, close vita_laboratory ; open main ; setcvar vita_lab_request soak )
+    LABEL( 12, 190, 352, 18, "Last test status:", .25, ITEM_ALIGN_LEFT, 0, 13 )
+    CVARLABEL( 12, 212, 352, 44, "vita_lab_status", .23, ITEM_ALIGN_LEFT, 0, 10 )
+    LABEL( 12, 263, 352, 16, "Local tests only. Return after each match.", .22, ITEM_ALIGN_LEFT, 0, 11 )
+    LABEL( 12, 285, 352, 16, "Logs: ux0:data/ETLegacy/laboratory-b031.log", .19, ITEM_ALIGN_LEFT, 0, 11 )
+    BUTTON( 12, 332, 170, 30, "CANCEL TEST", .26, 20, setcvar vita_lab_request cancel )
+    BUTTON( 194, 332, 170, 30, "BACK", .28, 20, close vita_laboratory ; open main )
+}
+'''
+    return s
+edit("etmain/ui/main.menu",vita_device_lab_menu)
+def vita_lab_menu_fixture(s):
+    anchor='    if (trap_Cvar_VariableValue("vita_lab_ime")==1.f) {'
+    return replace(s,anchor,r'''    if (trap_Cvar_VariableValue("vita_lab_menu")==1.f) {
+        extern void VitaBootLog(const char *);
+        trap_Cvar_Set("vita_lab_menu","0");
+        Menus_CloseByName("main");
+        if (Menus_ActivateByName("vita_laboratory",qtrue))
+            VitaBootLog("LAB: device laboratory menu opened");
+    }
+'''+anchor)
+edit("src/ui/ui_main.c",vita_lab_menu_fixture)
+
 print("Imported",len(applied),"Vita hunks; pending",len(rejected),"reconciliation; skipped",len(skipped),"nonplatform hunks.")

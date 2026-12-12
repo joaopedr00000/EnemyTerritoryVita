@@ -23,7 +23,7 @@ cleanup() {
   fi
   find "$HOME" "$ROOT/download" -type f -iname '*vita3k*.log' -exec cp {} "$E/" \; 2>/dev/null || true
   kill "$XVFB_PID" 2>/dev/null || true
-  for f in "$E/firmware.log" "$E/emulator-glx.log" "$E/emulator-console.log" "$E/boot-b030.log" "$E/engine-b030.log" "$E/result.txt"; do
+  for f in "$E/firmware.log" "$E/emulator-glx.log" "$E/emulator-console.log" "$E/boot-b031.log" "$E/engine-b031.log" "$E/result.txt"; do
     if [[ -f "$f" ]]; then echo "=== $(basename "$f") ==="; tail -100 "$f"; fi
   done
 }
@@ -87,8 +87,8 @@ if [[ "${ET_LAB_PROFILE:-0}" == 1 ]]; then
 fi
 DATA="$FS/ux0/data/ETLegacy"
 printf 'old build\n' > "$DATA/boot-b001.log"
-printf 'previous boot\n' > "$DATA/boot-b029.log"
-printf 'previous engine\n' > "$DATA/engine-b029.log"
+printf 'previous boot\n' > "$DATA/boot-b030.log"
+printf 'previous engine\n' > "$DATA/engine-b030.log"
 printf 'obsolete UI\n' > "$DATA/etmain/ui.mp.arm.suprx"
 printf 'keep custom log\n' > "$DATA/custom.log"
 mkdir -p "$DATA/jaymod"
@@ -98,8 +98,8 @@ sha256sum "$DATA/etmain/pak0.pk3" "$DATA/etmain/pak1.pk3" "$DATA/etmain/pak2.pk3
 CASE="${ET_LAB_CASE:-battery}"
 case "$CASE" in
   boot) ;;
-  ime|battery|radar|goldrush|radar-pure|reconnect) printf '%s' "$CASE" > "$DATA/vita3k-match.test";;
-  soak) printf 'goldrush' > "$DATA/vita3k-match.test";;
+  menu|ime|battery|radar|goldrush|radar-pure|reconnect) printf '%s' "$CASE" > "$DATA/vita3k-match.test";;
+  soak) printf 'soak' > "$DATA/vita3k-match.test";;
   *) exit 2;;
 esac
 sha256sum "$VPK" > "$E/candidate.sha256"
@@ -112,8 +112,8 @@ if ! kill -0 "$EMU_PID" 2>/dev/null; then
   SDL_VIDEO_X11_FORCE_EGL=1 "$EMU" --frontend sdl -r WETLEGACY -B OpenGL -l 1 > "$E/emulator-console.log" 2>&1 &
   EMU_PID=$!
 fi
-BOOT="$FS/ux0/data/ETLegacy/boot-b030.log"
-ENGINE="$DATA/engine-b030.log"
+BOOT="$FS/ux0/data/ETLegacy/boot-b031.log"
+ENGINE="$DATA/engine-b031.log"
 limit=600
 [[ "$CASE" != soak ]] || limit=1000
 windows=3
@@ -131,10 +131,15 @@ for sec in $(seq 1 "$limit"); do
       sha256sum -c "$E/protected-files.sha256" > "$E/cleanup-result.txt"
       test ! -e "$DATA/boot-b001.log"
       test ! -e "$DATA/etmain/ui.mp.arm.suprx"
-      grep -qx 'previous boot' "$DATA/boot-b030-prev.log"
-      grep -qx 'previous engine' "$DATA/engine-b030-prev.log"
+      grep -qx 'previous boot' "$DATA/boot-b031-prev.log"
+      grep -qx 'previous engine' "$DATA/engine-b031-prev.log"
       import -window root "$E/menu.png"
       echo 'PASS: menu boot, 600 frames, protected files and cleanup' | tee "$E/result.txt"; exit 0
+    fi
+  elif [[ "$CASE" == menu ]]; then
+    if grep -q 'LAB: device laboratory menu opened' "$BOOT" && grep -q 'frame heartbeat frames=600 ' "$BOOT"; then
+      import -window root "$E/laboratory-menu.png"
+      echo 'PASS: installed VPK opened the actual device laboratory menu and rendered 600 frames' | tee "$E/result.txt"; exit 0
     fi
   elif [[ "$CASE" == ime ]]; then
     if grep -q 'LAB: opening real connect-to-IP menu' "$BOOT" && grep -q 'IME init rc=0x00000000' "$BOOT"; then
