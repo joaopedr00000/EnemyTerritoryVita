@@ -827,4 +827,101 @@ edit("src/renderercommon/tr_image_jpg.c",lambda s:replace(s,"\tcinfo.out_color_s
 # art while preserving the existing no-compress and lightmap exceptions.
 edit("src/rendererGLES/tr_image.c",lambda s:s.replace("(r_textureBits->integer == 0 && picmip && !lightMap)","(picmip && !lightMap && !noCompress)"))
 
+# B030 fourth runtime repair: intentional disconnect is ERR_DISCONNECT,
+# not a crash. Preserve the normal server shutdown, cleanup and longjmp,
+# but avoid reinitializing the built-in UI before clearing the old hunk.
+# The lab's real disconnect command can now continue to the next map.
+def vita_disconnect_cleanup(s):
+    anchor="\tif (uivm && cls.state > CA_DISCONNECTED)"
+    s=replace(s,anchor,"\tif (uivm && cls.state > CA_DISCONNECTED\n#ifdef __PSP2__\n        && !vitaDisconnectForFlush\n#endif\n        )")
+    s=replace(s,"void CL_Disconnect(qboolean showMainMenu)\n{",'''#ifdef __PSP2__
+static qboolean vitaDisconnectForFlush;
+#endif
+void CL_Disconnect(qboolean showMainMenu)
+{''')
+    return s+'''
+#ifdef __PSP2__
+void CL_VitaDisconnectAndFlush(void)
+{
+    /* UI is still valid for the initial disconnect notification. The
+     * normal CL_FlushMemory then shuts it down and restarts it once. */
+    vitaDisconnectForFlush=qtrue;
+    CL_Disconnect(qtrue);
+    vitaDisconnectForFlush=qfalse;
+    CL_FlushMemory();
+}
+#endif
+'''
+edit("src/client/cl_main.c",vita_disconnect_cleanup)
+def vita_error_cleanup(s):
+    start=s.index("void QDECL Com_Error(")
+    end=s.index("\n}\n",start)+2
+    part=s[start:end]
+    pair="\t\tCL_Disconnect(qtrue);\n\t\tCL_FlushMemory();"
+    if part.count(pair)<2: raise RuntimeError("missing error cleanup pairs")
+    part=part.replace(pair,'''#ifdef __PSP2__
+        { extern void CL_VitaDisconnectAndFlush(void);
+          extern void VM_VitaUIReset(void);
+          VM_VitaUIReset();
+          CL_VitaDisconnectAndFlush();
+          VM_VitaUIReset(); }
+#else
+\t\tCL_Disconnect(qtrue);
+\t\tCL_FlushMemory();
+#endif''')
+    anchor='\t\tCom_Printf("********************\\nERROR: %s\\n********************\\n", com_errorMessage);\n\t\tSV_Shutdown(va("Server crashed: %s", com_errorMessage));'
+    part=replace(part,anchor,'''#ifdef __PSP2__
+        if (code==ERR_DISCONNECT) {
+            Com_Printf("Vita: intentional disconnect: %s\\n",com_errorMessage);
+            SV_Shutdown(com_errorMessage);
+        } else
+#endif
+        {
+\t\tCom_Printf("********************\\nERROR: %s\\n********************\\n", com_errorMessage);
+\t\tSV_Shutdown(va("Server crashed: %s", com_errorMessage));
+        }''')
+    return s[:start]+part+s[end:]
+edit("src/qcommon/common.c",vita_error_cleanup)
+# A FreeType memory face retains the source bytes until FT_Done_Face.
+# The upstream loader freed those bytes first and leaked the face on
+# every registration, particularly hazardous during repeated UI restarts.
+def vita_font_lifetime(s):
+    start=s.index("if (FT_Set_Char_Size(face,")
+    end=s.index("\n#endif",s.index("\treturn qtrue;",s.index("\tri.Free(out);",start)))
+    part=s[start:end]
+    part=part.replace("\t\tri.FS_FreeFile(faceData);","\t\tFT_Done_Face(face);\n\t\tri.FS_FreeFile(faceData);")
+    part=replace(part,"\tri.Free(out);\n\n\tri.FS_FreeFile(faceData);","\tri.Free(out);\n\tFT_Done_Face(face);\n\tri.FS_FreeFile(faceData);")
+    return s[:start]+part+s[end:]
+edit("src/renderercommon/tr_font.c",vita_font_lifetime)
+# Shared font registration must handle actual allocation failure rather
+# than memset(NULL). Preserve the caller's failure path.
+def vita_font_alloc(s):
+    for typ in ("fontInfo_extra_t","fontInfo_t"):
+        a="font->fontData = Com_Allocate(sizeof("+typ+"));"
+        s=replace(s,a,a+'''
+        if (!font->fontData) {
+            font->GetGlyph=NULL;
+            return qfalse;
+        }''')
+    return s
+edit("src/qcommon/q_unicode.c",vita_font_alloc)
+# Keep the server's pure validation unchanged. Record which real native
+# modules are present, and the actual rejection, rather than inventing a
+# checksum for the built-in UI. Local and remote acceptance are separate.
+def vita_pure_diagnostics(s):
+    a='\t\tbGood = (FS_FileIsInPAK(Sys_GetDLLName("cgame"), &nChkSum1) == 1);'
+    s=replace(s,a,a+'''
+#ifdef __PSP2__
+        Com_Printf("Vita pure: cgame package present=%d\\n",(int)bGood);
+        { int uiChecksum=0;
+          Com_Printf("Vita pure: UI package present=%d\\n",
+              FS_FileIsInPAK(Sys_GetDLLName("ui"), &uiChecksum)==1); }
+#endif''')
+    s=replace(s,'\t\t\tSV_DropClient(cl, "Unpure client detected. Invalid .PK3 files referenced!");','''#ifdef __PSP2__
+            Com_Printf("Vita pure: server rejected actual package references\\n");
+#endif
+\t\t\tSV_DropClient(cl, "Unpure client detected. Invalid .PK3 files referenced!");''')
+    return s
+edit("src/server/sv_client.c",vita_pure_diagnostics)
+
 print("Imported",len(applied),"Vita hunks; pending",len(rejected),"reconciliation; skipped",len(skipped),"nonplatform hunks.")
