@@ -924,4 +924,62 @@ def vita_pure_diagnostics(s):
     return s
 edit("src/server/sv_client.c",vita_pure_diagnostics)
 
+# Build a genuine independent UI native module for local pure games. Keep
+# the established built-in UI for normal menus and non-pure connections.
+# The local server requires the actual module in its allowed package.
+edit("src/ui/ui_main.c",lambda s:s+'''
+#if defined(__PSP2__) && !defined(VITA_BUILTIN_VM)
+void VitaBootLog(const char *msg)
+{
+    trap_Print(msg);
+    trap_Print("\\n");
+}
+#endif
+''')
+def vita_local_pure_module(s):
+    anchor="void *Sys_LoadGameDll(const char *name, qboolean extract,"
+    s=replace(s,anchor,'''static qboolean VitaLocalPureModuleMatches(const char *name)
+{
+    char filename[128], path[192];
+    byte packed[4096], installed[4096];
+    fileHandle_t f=0;
+    SceUID fd;
+    long len, left;
+    qboolean ok=qtrue;
+    Com_sprintf(filename,sizeof(filename),"%s.mp.arm.suprx",name);
+    Com_sprintf(path,sizeof(path),"app0:/modules/%s",filename);
+    if (FS_FileIsInPAK(filename,NULL)!=1) return qfalse;
+    len=FS_FOpenFileRead_Filtered(filename,&f,qtrue,FS_EXCLUDE_DIR);
+    if (len<=0 || !f) { if(f) FS_FCloseFile(f); return qfalse; }
+    fd=sceIoOpen(path,SCE_O_RDONLY,0);
+    if (fd<0) { FS_FCloseFile(f); return qfalse; }
+    for (left=len;left>0;) {
+        int n=left>(long)sizeof(packed)?sizeof(packed):(int)left;
+        if (FS_Read(packed,n,f)!=n || sceIoRead(fd,installed,n)!=n ||
+            memcmp(packed,installed,n)) { ok=qfalse; break; }
+        left-=n;
+    }
+    if (ok && sceIoRead(fd,installed,1)!=0) ok=qfalse;
+    sceIoClose(fd);
+    FS_FCloseFile(f);
+    if(ok) Com_Printf("Vita pure: verified installed module bytes: %s\\n",filename);
+    return ok;
+}
+
+'''+anchor)
+    s=replace(s,'\tvoid (*dllEntry)(intptr_t (*syscallptr)(intptr_t, ...));\n#ifdef VITA_BUILTIN_VM', '''\tvoid (*dllEntry)(intptr_t (*syscallptr)(intptr_t, ...));
+    qboolean localPure=cl_connectedToPureServer && Cvar_VariableIntegerValue("sv_running");
+    if (localPure && (!strcmp(name,"ui") || !strcmp(name,"cgame")) &&
+        !VitaLocalPureModuleMatches(name)) {
+        Com_Printf("Vita pure: installed module does not match allowed package: %s\\n",name);
+        return NULL;
+    }
+#ifdef VITA_BUILTIN_VM''')
+    s=replace(s,'if (!strcmp(name, "ui")) {','if (!strcmp(name, "ui") && !localPure) {')
+    return s
+edit("src/psp2/sys_main.c",vita_local_pure_module)
+# Require positive proof of server validation, not just the initial pure
+# connection banner. The branch is reached only after all upstream checks.
+edit("src/server/sv_client.c",lambda s:replace(s,"\t\t\tcl->pureAuthentic = 1;","\t\t\tcl->pureAuthentic = 1;\n#ifdef __PSP2__\n            Com_Printf(\"Vita pure: server accepted verified package references\\n\");\n#endif"))
+
 print("Imported",len(applied),"Vita hunks; pending",len(rejected),"reconciliation; skipped",len(skipped),"nonplatform hunks.")

@@ -148,7 +148,12 @@ for sec in $(seq 1 "$limit"); do
         grep -q 'LAB: disconnect and second map requested' "$BOOT"
         [[ "$(grep -c 'CG_INIT returned' "$BOOT")" -ge 2 ]]
       fi
-      if [[ "$CASE" == radar-pure ]]; then grep -q 'Connected to a pure server' "$ENGINE"; fi
+      if [[ "$CASE" == radar-pure ]]; then
+        grep -q 'Connected to a pure server' "$ENGINE"
+        grep -q 'Vita pure: verified installed module bytes: ui.mp.arm.suprx' "$ENGINE"
+        grep -q 'Vita pure: verified installed module bytes: cgame.mp.arm.suprx' "$ENGINE"
+        grep -q 'Vita pure: server accepted verified package references' "$ENGINE"
+      fi
       import -window root "$E/gameplay-first.png"
       sleep 3
       kill -0 "$EMU_PID"

@@ -77,6 +77,17 @@ jobs:
             fi
             rm -f src/psp2/psp2_dll_hacks.o
           done
+          # Compile an independent, genuine native UI for local pure matches.
+          cp src/ui/ui.builtin.o "$RUNNER_TEMP/ui.builtin.o"
+          make -C src/ui clean
+          if make -C src/ui -j4 2>&1 | tee "$report/ui-native.log"; then
+            echo 'ui-native: compiled' >> "$report/build-status.txt"
+          else
+            echo 'ui-native: failed' >> "$report/build-status.txt"
+            failed=1
+          fi
+          cp "$RUNNER_TEMP/ui.builtin.o" src/ui/ui.builtin.o
+          rm -f src/psp2/psp2_dll_hacks.o
           if make -k -j4 BUILTIN_VM_OBJS=src/ui/ui.builtin.o vitaET.velf 2>&1 | tee "$report/engine.log"; then
             echo 'engine: compiled' >> "$report/build-status.txt"
           else
@@ -111,6 +122,7 @@ jobs:
           set -euxo pipefail
           cd "$RUNNER_TEMP/modern"
           mkdir -p out/modules out/legacy
+          cp src/ui/ui.suprx out/modules/ui.mp.arm.suprx
           cp src/cgame/cgame.suprx out/modules/cgame.mp.arm.suprx
           cp src/game/qagame.suprx out/modules/qagame.mp.arm.suprx
           arm-vita-eabi-size vitaET.elf.unstripped.elf src/cgame/cgame.elf.unstripped.elf src/game/qagame.elf.unstripped.elf | tee "$GITHUB_WORKSPACE/modern-report/memory-budget.txt"
@@ -118,17 +130,19 @@ jobs:
           vita-mksfoex -s TITLE_ID=WETLEGACY -s APP_VER=00.30 -d ATTRIBUTE2=12 "Enemy Territory Vita" out/param.sfo
           cp include/version_generated.h etmain/ui/version_generated.h
           (cd etmain && zip -q -r ../out/legacy/pak3_vita.pk3 .)
-          zip -q -j out/legacy/pak3_vita.pk3 out/modules/cgame.mp.arm.suprx
+          zip -q -j out/legacy/pak3_vita.pk3 out/modules/cgame.mp.arm.suprx out/modules/ui.mp.arm.suprx
+          unzip -p out/legacy/pak3_vita.pk3 ui.mp.arm.suprx | cmp - out/modules/ui.mp.arm.suprx
           unzip -p out/legacy/pak3_vita.pk3 cgame.mp.arm.suprx | cmp - out/modules/cgame.mp.arm.suprx
           unzip -tq out/legacy/pak3_vita.pk3
           python3 -c 'import zipfile,re; z=zipfile.ZipFile("out/legacy/pak3_vita.pk3"); names=set(z.namelist()); refs=re.findall(r"[\x22](ui/[^\x22]+[.]menu)[\x22]",z.read("ui/menus.txt").decode()); assert refs and all(x in names for x in refs), [x for x in refs if x not in names]; assert "ui/version_generated.h" in names; print("Verified",len(refs),"menu sources")'
           vita-pack-vpk -s out/param.sfo -b out/eboot.bin \
+            -a out/modules/ui.mp.arm.suprx=modules/ui.mp.arm.suprx \
             -a out/modules/cgame.mp.arm.suprx=modules/cgame.mp.arm.suprx \
             -a out/modules/qagame.mp.arm.suprx=modules/qagame.mp.arm.suprx \
             -a out/legacy/pak3_vita.pk3=legacy/pak3_vita.pk3 \
             out/EnemyTerritoryVita-2.86.2-B030.vpk
           unzip -tq out/EnemyTerritoryVita-2.86.2-B030.vpk
-          for entry in eboot.bin legacy/pak3_vita.pk3 modules/cgame.mp.arm.suprx modules/qagame.mp.arm.suprx; do
+          for entry in eboot.bin legacy/pak3_vita.pk3 modules/ui.mp.arm.suprx modules/cgame.mp.arm.suprx modules/qagame.mp.arm.suprx; do
             unzip -p out/EnemyTerritoryVita-2.86.2-B030.vpk "$entry" > out/verify.bin
             test -s out/verify.bin
           done
