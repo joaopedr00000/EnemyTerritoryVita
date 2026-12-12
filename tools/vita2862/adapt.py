@@ -1013,4 +1013,79 @@ def vita_lab_after_disconnect(s):
 '''+s[i:]
 edit("src/client/cl_main.c",vita_lab_after_disconnect)
 
+# B030 reconnect: exact ELF symbolication (run 48949634215) puts all
+# invalid-access PCs inside engine _dtoa_r. VitaSDK's _init_vita_reent
+# overwrites shared thread TLS slot 0x89 with a module-local reent; unload
+# then invalidates the engine's cached Bignum/stdio state.
+# Native ET VM calls are synchronous on the engine thread. Give each
+# module its own libc reent and allocator lock without touching shared TLS.
+# Engine-imported libc calls continue using the engine's real TLS.
+def vita_isolated_module_libc(s):
+    s=replace(s,"#include <stdlib.h>","#include <stdlib.h>\n#include <reent.h>\n#include <string.h>")
+    start=s.index("extern void _init_vita_reent( void );")
+    end=s.index("void _fini( void )",start)
+    s=s[:start]+'''extern void _init_vita_heap(void);
+extern void _free_vita_heap(void);
+extern void _init_vita_malloc(void);
+extern void _free_vita_malloc(void);
+extern void __libc_init_array(void);
+extern void __libc_fini_array(void);
+
+static struct _reent vitaModuleReent;
+static int vitaModuleLibcReady;
+
+/* --wrap redirects the module's libc calls only, not engine imports. */
+struct _reent *__wrap___getreent(void)
+{
+    return &vitaModuleReent;
+}
+
+void _init_vita_newlib(void)
+{
+    if (vitaModuleLibcReady) return;
+    memset(&vitaModuleReent,0,sizeof(vitaModuleReent));
+    _REENT_INIT_PTR(&vitaModuleReent);
+    _init_vita_heap();
+    _init_vita_malloc();
+    vitaModuleLibcReady=1;
+}
+void _free_vita_newlib(void)
+{
+    if (!vitaModuleLibcReady) return;
+    _reclaim_reent(&vitaModuleReent);
+    _free_vita_malloc();
+    _free_vita_heap();
+    vitaModuleLibcReady=0;
+}
+
+'''+s[end:]
+    s=replace(s,"\t__libc_fini_array( );\n\t_free_vita_newlib( );","\tif (vitaModuleLibcReady) {\n\t\t__libc_fini_array();\n\t\t_free_vita_newlib();\n\t}")
+    return s
+edit("src/psp2/psp2_dll_hacks.c",vita_isolated_module_libc)
+for kind in ("ui","cgame","game"):
+    edit("src/"+kind+"/Makefile",lambda s:replace(s,"$(CXX) $(CXXFLAGS) $^ $(LIBS) -o $@","$(CXX) $(CXXFLAGS) $^ $(LIBS) -Wl,--wrap=__getreent -o $@"))
+# Check the exact VitaSDK TLS slot across module load and unload before
+# using libc again. Restore on an unexpected mutation, but log ERROR
+# so that the lab cannot certify such a regression as successful.
+def vita_tls_guard(s):
+    s=replace(s,"#include <vitasdk.h>","#include <vitasdk.h>\n#include <reent.h>")
+    anchor="    SceUID h = sceKernelLoadStartModule( fullpath, sizeof( arg ), &arg, 0, NULL, &status );"
+    s=replace(s,anchor,'''    struct _reent **tls=(struct _reent **)sceKernelGetTLSAddr(0x89);
+    struct _reent *saved=tls?*tls:NULL;
+'''+anchor+'''
+    if(tls && *tls!=saved) {
+        *tls=saved;
+        log2file("ERROR: module load changed engine Newlib TLS");
+    } else log2file("Vita: engine Newlib TLS preserved on module load");''')
+    anchor="\t\tint ret = sceKernelStopUnloadModule( d->handle, 0, NULL, 0, NULL, &status );"
+    s=replace(s,anchor,'''        struct _reent **tls=(struct _reent **)sceKernelGetTLSAddr(0x89);
+        struct _reent *saved=tls?*tls:NULL;
+'''+anchor+'''
+        if(tls && *tls!=saved) {
+            *tls=saved;
+            { extern void log2file(const char *, ...); log2file("ERROR: module unload changed engine Newlib TLS"); }
+        } else { extern void log2file(const char *, ...); log2file("Vita: engine Newlib TLS preserved on module unload"); }''')
+    return s
+edit("src/psp2/dll_psp2.c",vita_tls_guard)
+
 print("Imported",len(applied),"Vita hunks; pending",len(rejected),"reconciliation; skipped",len(skipped),"nonplatform hunks.")
