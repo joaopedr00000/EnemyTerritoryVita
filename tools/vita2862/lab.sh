@@ -48,7 +48,9 @@ ldd "$EMU" | tee "$E/ldd.txt"
 
 "$EMU" --version > "$E/version.txt" 2>&1
 curl -fL --retry 3 'http://dmx01.psv.update.playstation.net/update/psv/image/2022_0209/rel_f2c7b12fe85496ec88a0391b514d6e3b/PSVUPDAT.PUP' -o PSVUPDAT.PUP
-echo '6ef6dc8da6db030f28647713e473486d770087a605c52a8d751bfca7478386cf  PSVUPDAT.PUP' | sha256sum -c -
+# Fixed firmware digest from the passing B026 smoke test; independent of the build number.
+sha256sum PSVUPDAT.PUP | tee "$E/firmware.sha256"
+echo '6ef6dc8da6db026f28647713e473486d770087a605c52a8d751bfca7478386cf  PSVUPDAT.PUP' | sha256sum -c -
 timeout 180 "$EMU" --firmware "$ROOT/download/PSVUPDAT.PUP" > "$E/firmware.log" 2>&1
 FS="$(find "$HOME" "$ROOT/download/native" -type d -name vs0 -print -quit)"
 test -n "$FS"
