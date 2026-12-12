@@ -651,4 +651,42 @@ edit("src/psp2/sys_main.c",lab_start)
 edit("src/psp2/sys_main.c",lambda s:s.replace("B029","B030").replace("b029","b030"))
 edit("src/psp2/vita_cleanup.c",lambda s:s.replace("#define BUILD 26u","#define BUILD 30u").replace("app0:/legacyvita/pak3_vita.pk3","app0:/legacy/pak3_vita.pk3"))
 
+# B030 laboratory repair: all six map cases reached CG_Init, then Z_Malloc
+# terminated the process. The old port fixed the main zone at 16 MiB.
+# Reserve more zone space within the existing 160 MiB newlib heap, without
+# expanding the system heap, changing GPU pools, or touching pure checks.
+def vita_zone_budget(s):
+    s=replace(s,"\tsmallzone        = calloc(s_smallZoneTotal, 1);",'''#ifdef __PSP2__
+    s_smallZoneTotal = 2 * 1024 * 1024;
+#endif
+\tsmallzone        = calloc(s_smallZoneTotal, 1);''')
+    # The import may already have carried the old conditional budget.
+    # Override only at the allocation boundary, after that conditional.
+    s=replace(s,"\tmainzone = calloc(s_zoneTotal, 1);",'''#ifdef __PSP2__
+    s_zoneTotal = 40 * 1024 * 1024;
+    Cvar_SetValue("com_zoneMegs", 40);
+    Com_Printf("Vita main zone budget: 40 MiB; small zone: 2 MiB\\n");
+#endif
+\tmainzone = calloc(s_zoneTotal, 1);''')
+    # The Vita formatter does not consume %zu correctly. Report the actual
+    # padded request, tag and pool usage, including the largest free block,
+    # before aborting. Keep normal fatal semantics and desktop formatting.
+    s=replace(s,'#ifdef ZONE_DEBUG\n\t\t\tZ_LogHeap();\n\n\t\t\tCom_Error(ERR_FATAL, "Z_Malloc: failed on allocation of %zu', '''#ifdef __PSP2__
+            {
+                memblock_t *b;
+                unsigned largest=0;
+                for (b=zone->blocklist.next; b!=&zone->blocklist; b=b->next) {
+                    if (!b->tag && b->size>largest) largest=(unsigned)b->size;
+                }
+                Com_Error(ERR_FATAL, "Z_Malloc: failed request=%u zone=%s tag=%d used=%u total=%u largest_free=%u",
+                          (unsigned)size, zoneName, tag, (unsigned)zone->used,
+                          (unsigned)zone->size, largest);
+            }
+#elif defined(ZONE_DEBUG)
+\t\t\tZ_LogHeap();
+
+\t\t\tCom_Error(ERR_FATAL, "Z_Malloc: failed on allocation of %zu''')
+    return s
+edit("src/qcommon/common.c",vita_zone_budget)
+
 print("Imported",len(applied),"Vita hunks; pending",len(rejected),"reconciliation; skipped",len(skipped),"nonplatform hunks.")
