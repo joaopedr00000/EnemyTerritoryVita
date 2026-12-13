@@ -23,7 +23,7 @@ cleanup() {
   fi
   find "$HOME" "$ROOT/download" -type f -iname '*vita3k*.log' -exec cp {} "$E/" \; 2>/dev/null || true
   kill "$XVFB_PID" 2>/dev/null || true
-  for f in "$E/firmware.log" "$E/emulator-glx.log" "$E/emulator-console.log" "$E/boot-b031.log" "$E/engine-b031.log" "$E/result.txt"; do
+  for f in "$E/firmware.log" "$E/emulator-glx.log" "$E/emulator-console.log" "$E/boot-b032.log" "$E/engine-b032.log" "$E/result.txt"; do
     if [[ -f "$f" ]]; then echo "=== $(basename "$f") ==="; tail -100 "$f"; fi
   done
 }
@@ -87,8 +87,8 @@ if [[ "${ET_LAB_PROFILE:-0}" == 1 ]]; then
 fi
 DATA="$FS/ux0/data/ETLegacy"
 printf 'old build\n' > "$DATA/boot-b001.log"
-printf 'previous boot\n' > "$DATA/boot-b030.log"
-printf 'previous engine\n' > "$DATA/engine-b030.log"
+printf 'previous boot\n' > "$DATA/boot-b031.log"
+printf 'previous engine\n' > "$DATA/engine-b031.log"
 printf 'obsolete UI\n' > "$DATA/etmain/ui.mp.arm.suprx"
 printf 'keep custom log\n' > "$DATA/custom.log"
 mkdir -p "$DATA/jaymod"
@@ -98,7 +98,7 @@ sha256sum "$DATA/etmain/pak0.pk3" "$DATA/etmain/pak1.pk3" "$DATA/etmain/pak2.pk3
 CASE="${ET_LAB_CASE:-battery}"
 case "$CASE" in
   boot) ;;
-  menu|ime|battery|radar|goldrush|radar-pure|reconnect) printf '%s' "$CASE" > "$DATA/vita3k-match.test";;
+  menu|ime|battery|radar|goldrush|radar-pure|reconnect|all) printf '%s' "$CASE" > "$DATA/vita3k-match.test";;
   soak) printf 'soak' > "$DATA/vita3k-match.test";;
   *) exit 2;;
 esac
@@ -112,10 +112,11 @@ if ! kill -0 "$EMU_PID" 2>/dev/null; then
   SDL_VIDEO_X11_FORCE_EGL=1 "$EMU" --frontend sdl -r WETLEGACY -B OpenGL -l 1 > "$E/emulator-console.log" 2>&1 &
   EMU_PID=$!
 fi
-BOOT="$FS/ux0/data/ETLegacy/boot-b031.log"
-ENGINE="$DATA/engine-b031.log"
+BOOT="$FS/ux0/data/ETLegacy/boot-b032.log"
+ENGINE="$DATA/engine-b032.log"
 limit=600
 [[ "$CASE" != soak ]] || limit=1000
+[[ "$CASE" != all ]] || limit=3000
 windows=3
 [[ "$CASE" != soak ]] || windows=18
 [[ "$CASE" != reconnect ]] || windows=6
@@ -131,10 +132,31 @@ for sec in $(seq 1 "$limit"); do
       sha256sum -c "$E/protected-files.sha256" > "$E/cleanup-result.txt"
       test ! -e "$DATA/boot-b001.log"
       test ! -e "$DATA/etmain/ui.mp.arm.suprx"
-      grep -qx 'previous boot' "$DATA/boot-b031-prev.log"
-      grep -qx 'previous engine' "$DATA/engine-b031-prev.log"
+      grep -qx 'previous boot' "$DATA/boot-b032-prev.log"
+      grep -qx 'previous engine' "$DATA/engine-b032-prev.log"
       import -window root "$E/menu.png"
       echo 'PASS: menu boot, 600 frames, protected files and cleanup' | tee "$E/result.txt"; exit 0
+    fi
+  elif [[ "$CASE" == all ]]; then
+    REPORT="$DATA/laboratory-b032.log"
+    if [[ -f "$REPORT" ]] && grep -q 'AUTO FAIL:' "$REPORT"; then
+      cp "$REPORT" "$E/"; echo 'FAIL: sequential device suite' | tee "$E/result.txt"; exit 1
+    fi
+    if [[ -f "$REPORT" ]] && grep -q 'AUTO PASS: 8 passed, 0 failed, 8 total' "$REPORT"; then
+      for stage in boot ime battery radar goldrush radar-pure reconnect soak; do
+        grep -q "STAGE PASS: $stage (" "$REPORT"
+        grep -q "METRICS stage=$stage " "$REPORT"
+      done
+      test "$(grep -c 'STAGE PASS:' "$REPORT")" -eq 8
+      grep -q 'IME init rc=0x00000000' "$BOOT"
+      grep -q 'IME term rc=0x00000000' "$BOOT"
+      grep -q 'Vita pure: server accepted verified package references' "$ENGINE"
+      grep -q 'LAB: disconnected frame completed; starting radar' "$BOOT"
+      grep -q 'LAB: device laboratory menu opened' "$BOOT" || { sleep 1; continue; }
+      sha256sum -c "$E/protected-files.sha256" > "$E/cleanup-result.txt"
+      cp "$REPORT" "$E/"
+      import -window root "$E/automatic-final.png"
+      echo 'PASS: sequential device suite, all eight stages in one uninterrupted process' | tee "$E/result.txt"; exit 0
     fi
   elif [[ "$CASE" == menu ]]; then
     if grep -q 'LAB: device laboratory menu opened' "$BOOT" && grep -q 'frame heartbeat frames=600 ' "$BOOT"; then
