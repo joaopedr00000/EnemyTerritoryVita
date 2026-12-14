@@ -173,7 +173,7 @@ static void NetadrToSockadr( netadr_t *a, struct sockaddr *s ) {
 		break;
 	case NA_IP:
 		((struct sockaddr_in *)s)->sin_family = AF_INET;
-		((struct sockaddr_in *)s)->sin_addr.s_addr = *(int *)&a->ip;
+		memcpy(&((struct sockaddr_in *)s)->sin_addr, a->ip, 4);
 		((struct sockaddr_in *)s)->sin_port = a->port;
 		break;
 	default:
@@ -186,7 +186,7 @@ static void NetadrToSockadr( netadr_t *a, struct sockaddr *s ) {
 static void SockadrToNetadr( struct sockaddr *s, netadr_t *a ) {
 	if (s->sa_family == AF_INET) {
 		a->type = NA_IP;
-		*(int *)&a->ip = ((struct sockaddr_in *)s)->sin_addr.s_addr;
+		memcpy(a->ip, &((struct sockaddr_in *)s)->sin_addr, 4);
 		a->port = ((struct sockaddr_in *)s)->sin_port;
 	}
 }
@@ -198,29 +198,27 @@ Sys_StringToSockaddr
 */
 static qboolean Sys_StringToSockaddr(const char *s, struct sockaddr *sadr, int sadr_len, sa_family_t family)
 {
-	struct hostent *hostentry;
-	int ha1, ha2, ha3, ha4, hp;
-	int ipaddr;
-	memset(sadr, 0, sizeof(*sadr));
+	struct sockaddr_in *addr = (struct sockaddr_in *)sadr;
+	struct hostent *host;
 
-	struct sockaddr_in *addr = (struct sockaddr_in*)sadr;
+	if (!s || !*s || sadr_len < (int)sizeof(*addr) || strchr(s, ':') ||
+	    (family != AF_INET && family != AF_UNSPEC))
+		return qfalse;
+
+	memset(addr, 0, sizeof(*addr));
 	addr->sin_family = AF_INET;
-	addr->sin_port = 0;
-	
-	if (s[0] >= '0' && s[0] <= '9')
-	{
-		sscanf(s, "%d.%d.%d.%d:%d", &ha1, &ha2, &ha3, &ha4, &hp);
-		ipaddr = (ha1 << 24) | (ha2 << 16) | (ha3 << 8) | ha4;
-		addr->sin_addr.s_addr = sceNetHtonl(ipaddr);
-	}
-	else
-	{
-		hostentry = gethostbyname(s);
-		if (!hostentry)
-			return qfalse;
-		addr->sin_addr.s_addr = *(int *)hostentry->h_addr_list[0];
-	}
-	
+	if (sceNetInetPton(SCE_NET_AF_INET, s, &addr->sin_addr) == 1)
+		return qtrue;
+
+	// Reject malformed numeric addresses without a DNS lookup.
+	if (!s[strspn(s, "0123456789.")])
+		return qfalse;
+	host = gethostbyname(s);
+	if (!host || host->h_addrtype != AF_INET || host->h_length != sizeof(addr->sin_addr) ||
+	    !host->h_addr_list || !host->h_addr_list[0])
+		return qfalse;
+	memcpy(&addr->sin_addr, host->h_addr_list[0], sizeof(addr->sin_addr));
+
 	return qtrue;
 }
 
@@ -623,12 +621,7 @@ SOCKET NET_IPSocket( char *net_interface, int port, int *err ) {
 
 	SOCKET				newsocket;
 	struct sockaddr_in	address;
-	ioctlarg_t			_true = 1;
-	int					i = 1;
-
-	struct timeval timeout;
-	timeout.tv_sec  = 1;
-	timeout.tv_usec = 0;
+	int i = 1;
 
 	*err = 0;
 
@@ -645,20 +638,20 @@ SOCKET NET_IPSocket( char *net_interface, int port, int *err ) {
 		return newsocket;
 	}
 	
-	// make it non-blocking
-	setsockopt(newsocket, SOL_SOCKET, SCE_NET_SO_NBIO, &i, sizeof(int));
+	// NET_Event drains the queue until EAGAIN. Never block the frame here.
+	if (setsockopt(newsocket, SOL_SOCKET, SCE_NET_SO_NBIO, &i, sizeof(i)) < 0)
+	{
+		*err = socketError;
+		Com_Printf("NET_IPSocket: nonblocking mode failed: %s\n", NET_ErrorString());
+		closesocket(newsocket);
+		return INVALID_SOCKET;
+	}
 
 	// make it broadcast capable
 	if( setsockopt( newsocket, SOL_SOCKET, SO_BROADCAST, (char *) &i, sizeof(i) ) == SOCKET_ERROR ) {
 		Com_Printf( "WARNING: NET_IPSocket: setsockopt SO_BROADCAST: %s\n", NET_ErrorString() );
 	}
 	
-	// set socket timeout
-	if (setsockopt(newsocket, SOL_SOCKET, SO_RCVTIMEO, (char *)&timeout, sizeof(timeout)) < 0)
-	{
-		Com_Printf(S_COLOR_YELLOW "WARNING: NET_IPSocket - can't set RCVTIMEO: %s\n", NET_ErrorString());
-	}
-
 	if( !net_interface || !net_interface[0]) {
 		address.sin_family = AF_INET;
 		address.sin_addr.s_addr = INADDR_ANY;
@@ -898,50 +891,25 @@ static void NET_AddLocalAddress(char *ifname, struct sockaddr *addr, struct sock
 	}
 }
 
-static unsigned long myAddr;
-static void NET_GetLocalAddress( void ) {
-	char				hostname[256];
-	struct addrinfo	hint;
-	struct addrinfo	*res = NULL;
+static void NET_GetLocalAddress(void)
+{
+	SceNetCtlInfo info = {0};
+	struct sockaddr_in addr = {0}, mask = {0};
 
 	numIP = 0;
+	if (sceNetCtlInetGetInfo(SCE_NETCTL_INFO_GET_IP_ADDRESS, &info) < 0 ||
+	    sceNetInetPton(SCE_NET_AF_INET, info.ip_address, &addr.sin_addr) != 1 ||
+	    addr.sin_addr.s_addr == INADDR_ANY)
+		return;
 
-	SceNetCtlInfo info;
-	sceNetCtlInetGetInfo(SCE_NETCTL_INFO_GET_IP_ADDRESS, &info);
-	sceNetInetPton(SCE_NET_AF_INET, info.ip_address, &myAddr);
+	addr.sin_family = mask.sin_family = AF_INET;
+	if (sceNetCtlInetGetInfo(SCE_NETCTL_INFO_GET_NETMASK, &info) < 0 ||
+	    sceNetInetPton(SCE_NET_AF_INET, info.netmask, &mask.sin_addr) != 1 ||
+	    !mask.sin_addr.s_addr)
+		memset(&mask.sin_addr, 0xff, sizeof(mask.sin_addr));
 
-	//->Com_Printf( "Hostname: %s\n", hostname );
-
-	memset(&hint, 0, sizeof(hint));
-
-	hint.ai_family = AF_UNSPEC;
-	hint.ai_socktype = SOCK_DGRAM;
-
-	
-	
-	if(!getaddrinfo(hostname, NULL, &hint, &res))
-	{
-		struct sockaddr_in mask4;
-		struct sockaddr_in addr;
-		addr.sin_family = AF_INET;
-		addr.sin_port = 5000;
-		addr.sin_addr.s_addr = myAddr;
-		
-		/* On operating systems where it's more difficult to find out the configured interfaces, we'll just assume a
-		 * netmask with all bits set. */
-
-		memset(&mask4, 0, sizeof(mask4));
-		mask4.sin_family = AF_INET;
-		memset(&mask4.sin_addr.s_addr, 0xFF, sizeof(mask4.sin_addr.s_addr));
-
-		// add all IPs from returned list.
-		NET_AddLocalAddress("", (struct sockaddr*)&addr, (struct sockaddr *) &mask4);
-
-		Sys_ShowIP();
-	}
-
-	if(res)
-		freeaddrinfo(res);
+	NET_AddLocalAddress("", (struct sockaddr *)&addr, (struct sockaddr *)&mask);
+	Sys_ShowIP();
 }
 
 /*
@@ -1084,6 +1052,7 @@ void NET_Config( qboolean enableNetworking ) {
 	}
 
 	if( stop ) {
+		usingSocks = qfalse;
 		if ( ip_socket != INVALID_SOCKET ) {
 			closesocket( ip_socket );
 			ip_socket = INVALID_SOCKET;
@@ -1113,50 +1082,59 @@ NET_Init
 ====================
 */
 static void *net_memory = NULL;
-#define NET_INIT_SIZE 1*1024*1024
-void NET_Init( void ) {
-	
-	sceSysmoduleLoadModule(SCE_SYSMODULE_NET);
-	SceNetInitParam initparam;
-	int ret = sceNetShowNetstat();
-	if (ret == SCE_NET_ERROR_ENOTINIT) {
-		net_memory = malloc(NET_INIT_SIZE);
+#define NET_INIT_SIZE (1024 * 1024)
+static qboolean netModuleLoaded, netCtlOwned;
 
-		initparam.memory = net_memory;
-		initparam.size = NET_INIT_SIZE;
-		initparam.flags = 0;
+void NET_Init(void)
+{
+	SceNetInitParam params = {0};
+	if (netModuleLoaded)
+		return;
 
-		ret = sceNetInit(&initparam);
-		
-	} 
-	ret = sceNetCtlInit();
-	if (ret < 0){
-		sceNetTerm();
-		free(net_memory);
-	}
-	
-	NET_Config( qtrue );
-
-	Cmd_AddCommand ("net_restart", NET_Restart_f);
-}
-
-
-/*
-====================
-NET_Shutdown
-====================
-*/
-void NET_Shutdown( void ) {
-	if ( !networkingEnabled ) {
+	if (sceSysmoduleLoadModule(SCE_SYSMODULE_NET) < 0)
+	{
+		Com_Printf("Vita: network module unavailable\n");
 		return;
 	}
+	netModuleLoaded = qtrue;
+	if (sceNetShowNetstat() == SCE_NET_ERROR_ENOTINIT)
+	{
+		params.memory = malloc(NET_INIT_SIZE);
+		params.size = NET_INIT_SIZE;
+		if (!params.memory || sceNetInit(&params) < 0)
+		{
+			free(params.memory);
+			sceSysmoduleUnloadModule(SCE_SYSMODULE_NET);
+			netModuleLoaded = qfalse;
+			Com_Printf("Vita: network initialization failed\n");
+			return;
+		}
+		net_memory = params.memory;
+	}
 
-	NET_Config( qfalse );
-	
-	sceNetCtlTerm();
-	sceNetTerm();
-	free(net_memory);
+	// NetCtl may already be active. UDP does not depend on interface discovery.
+	netCtlOwned = (sceNetCtlInit() == 0);
+	NET_Config(qtrue);
+	Cmd_AddCommand("net_restart", NET_Restart_f);
+}
+
+void NET_Shutdown(void)
+{
+	if (!netModuleLoaded)
+		return;
+
+	Cmd_RemoveCommand("net_restart");
+	NET_Config(qfalse);
+	if (netCtlOwned)
+		sceNetCtlTerm();
+	if (net_memory)
+	{
+		sceNetTerm();
+		free(net_memory);
+		net_memory = NULL;
+	}
 	sceSysmoduleUnloadModule(SCE_SYSMODULE_NET);
+	netModuleLoaded = netCtlOwned = qfalse;
 }
 
 /*
@@ -1240,6 +1218,7 @@ NET_Restart_f
 */
 void NET_Restart_f(void)
 {
+	NET_Config(qfalse);
 	NET_Config(qtrue);
 }
 

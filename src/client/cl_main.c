@@ -1952,6 +1952,10 @@ void CL_ConnectionlessPacket(netadr_t from, msg_t *msg)
             if (cls.state != CA_CHALLENGING) return;
 #endif
 			cls.challengeState = CA_CHALLENGING_REQUEST;
+#ifdef __PSP2__
+			// A valid getinfo response completes this step without a retry delay.
+			clc.connectTime = cls.realtime - RETRANSMIT_TIMEOUT;
+#endif
 			return;
 		}
 		CL_ServerInfoPacket(from, msg);
@@ -3039,7 +3043,12 @@ void CL_Init(void)
 	Cvar_Get("name", "ETLegacyPlayer", CVAR_USERINFO | CVAR_ARCHIVE);
 	Cvar_Get("rate", "25000", CVAR_USERINFO | CVAR_ARCHIVE);
 	Cvar_Get("snaps", "20", CVAR_USERINFO | CVAR_ARCHIVE);
+#ifdef __PSP2__
+	// Compatibility label for userinfo only. Keep the native ABI and engine version.
+	Cvar_Get("etVersion", Q3_VERSION " win-x86 " __DATE__, CVAR_USERINFO | CVAR_ROM);
+#else
 	Cvar_Get("etVersion", ET_VERSION, CVAR_USERINFO | CVAR_ROM);
+#endif
 
 	Cvar_Get("password", "", CVAR_USERINFO);
 	Cvar_Get("cg_predictItems", "1", CVAR_ARCHIVE);
@@ -3438,7 +3447,7 @@ void CL_ServerInfoPacketCheck(netadr_t from, msg_t *msg)
 	if (prot != PROTOCOL_VERSION)
 	{
 		Com_DPrintf("Different protocol info packet: %s\n", infoString);
-		Com_Error(ERR_FATAL, "Game server uses unsupported protocol: %i, expected %i (%s)", prot, PROTOCOL_VERSION, GAMENAME_STRING);
+		Com_Error(ERR_DROP, "Game server uses unsupported protocol: %i, expected %i (%s)", prot, PROTOCOL_VERSION, GAMENAME_STRING);
 		return;
 	}
 
@@ -3447,7 +3456,7 @@ void CL_ServerInfoPacketCheck(netadr_t from, msg_t *msg)
 	if (!gameName[0] || Q_stricmp(gameName, GAMENAME_STRING))
 	{
 		Com_DPrintf("Different game info packet: %s\n", infoString);
-		Com_Error(ERR_FATAL, "Unsupported game server: %s", gameName);
+		Com_Error(ERR_DROP, "Unsupported game server: %s", gameName);
 		return;
 	}
 

@@ -1,9 +1,5 @@
 name: Vita3K gameplay validation
 on:
-  workflow_run:
-    workflows: ["Vita B026"]
-    types: [completed]
-    branches: [master]
   workflow_dispatch:
     inputs:
       run_id:
