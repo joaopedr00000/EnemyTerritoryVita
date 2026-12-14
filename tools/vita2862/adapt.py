@@ -1394,4 +1394,233 @@ def vita_lab_ime_auto(s):
     return s
 edit("src/psp2/vita_ime.c",vita_lab_ime_auto)
 
+
+# B033: standard v2.86.2 network user-agent, validated protocol 84,
+# direct LAN UDP, and checked downloads. Keep actual platform/build ID
+# locally and do not claim a desktop executable or bypass server purity.
+def vita_network_version(s):
+    return replace(s,'Cvar_Get("etVersion", ET_VERSION, CVAR_USERINFO | CVAR_ROM);',
+                   'Cvar_Get("etVersion", PRODUCT_LABEL " v2.86.2", CVAR_USERINFO | CVAR_ROM);')
+edit("src/client/cl_cvars.c",vita_network_version)
+edit("src/cgame/cg_main.c",lambda s:replace(s,
+    'trap_Cvar_Set("cg_etVersion", va(PRODUCT_LABEL " v%c.%s %s", versionString[0], versionString + 1, CPUSTRING));',
+    'trap_Cvar_Set("cg_etVersion", PRODUCT_LABEL " v2.86.2");').replace(
+    'trap_Cvar_Set("cg_etVersion", versionString[0] ? versionString : "(undetected)");',
+    'trap_Cvar_Set("cg_etVersion", PRODUCT_LABEL " v2.86.2");'))
+def vita_direct_connect(s):
+    s=replace(s,'\tCL_RequestMasterData(qtrue);\n','')
+    s=replace(s,'\tip_port = NET_AdrToString(&clc.serverAddress);',
+        '''    if (!Sys_IsLANAddress(&clc.serverAddress)) CL_RequestMasterData(qtrue);
+    else Com_Printf("Vita LAN: direct UDP, no master lookup\\n");
+\tip_port = NET_AdrToString(&clc.serverAddress);''')
+    # Periodic MOTD/auto-update DNS should not block a live LAN handshake.
+    s=replace(s,'\tint tempTime = cls.realtime - autoupdate.masterDataChecked;',
+        '''\tint tempTime = cls.realtime - autoupdate.masterDataChecked;
+    if (cls.state >= CA_CONNECTING && Sys_IsLANAddress(&clc.serverAddress)) return;''')
+    # Ignore unrelated replies rather than treating a server-browser packet
+    # as the response to our unicast getinfo. Preserve proxy challenge flow.
+    s=replace(s,'\t\t\tCL_ServerInfoPacketCheck(from, msg);',
+        '''            if (!NET_CompareAdr(from, &clc.serverAddress)) return;
+\t\t\tCL_ServerInfoPacketCheck(from, msg);''')
+    s=replace(s,'Com_Error(ERR_FATAL, "Game server uses unsupported protocol:',
+                 'Com_Error(ERR_DROP, "Game server uses unsupported protocol:')
+    s=replace(s,'Com_Error(ERR_FATAL, "Unsupported game server:',
+                 'Com_Error(ERR_DROP, "Unsupported game server:')
+    # If the direct server does not implement getinfo, allow a bounded
+    # negotiation fallback to the standard protocol-bearing connect packet.
+    s=replace(s,'if (cls.challengeState == CA_CHALLENGING_INFO && !connectingThroughQwfwd)',
+        'if (cls.challengeState == CA_CHALLENGING_INFO && !connectingThroughQwfwd &&\n            !(Sys_IsLANAddress(&clc.serverAddress) && clc.connectPacketCount > 3))')
+    if "VitaDownloadWatch();" not in s:
+        s=replace(s,'\tCL_CheckTimeout();','\tCL_CheckTimeout();\n    VitaDownloadWatch();')
+    return s
+edit("src/client/cl_main.c",vita_direct_connect)
+# Native root spelling and mkdir: report genuine errors, including an
+# existing regular file masquerading as a directory.
+def vita_writable_root(s):
+    s=s.replace('ux0:data/ETLegacy','ux0:/data/ETLegacy')
+    i=s.index('qboolean Sys_Mkdir( const char *path )')
+    j=s.index('\n}',i)+2
+    return s[:i]+r'''qboolean Sys_Mkdir( const char *path )
+{
+    SceIoStat st;
+    if(sceIoMkdir(path,0777)>=0) return qtrue;
+    memset(&st,0,sizeof(st));
+    return sceIoGetstat(path,&st)>=0 && SCE_S_ISDIR(st.st_mode);
+}'''+s[j:]
+edit("src/psp2/sys_psp2.c",vita_writable_root)
+edit("src/psp2/sys_main.c",lambda s:s.replace('ux0:data/ETLegacy','ux0:/data/ETLegacy').replace('B032','B033').replace('b032','b033'))
+edit("src/psp2/vita_cleanup.c",lambda s:replace(s,"#define BUILD 32u","#define BUILD 33u"))
+# Build the correct OS path without guessing or stripping a character
+# from the end of the filename. Reject path traversal and mount prefixes.
+def vita_download_files(s):
+    anchor='qboolean FS_CheckDirTraversal(const char *checkdir)'
+    s=replace(s,anchor,r'''
+qboolean FS_VitaDownloadPath(const char *name)
+{
+    const char *p, *slash;
+    size_t n;
+    if(!name || !*name || (n=strlen(name))>=MAX_QPATH ||
+       name[0]=='/' || name[n-1]=='/' || strstr(name,"..") ||
+       strchr(name,':') || strchr(name,'\\') || strchr(name,'@')) return qfalse;
+    slash=strchr(name,'/');
+    if(!slash || slash==name || strchr(slash+1,'/')) return qfalse;
+    for(p=name;*p;++p)
+        if((unsigned char)*p<=32 || (unsigned char)*p>=127 ||
+           *p=='"' || *p==';') return qfalse;
+    return COM_CompareExtension(name,".pk3");
+}
+qboolean FS_VitaVerifyDownload(const char *ospath,const char *localName)
+{
+    int i;
+    pack_t *pak;
+    qboolean matched=qfalse;
+    if(!FS_VitaDownloadPath(localName)) return qfalse;
+    pak=FS_LoadZipFile(ospath,"");
+    if(!pak) return qfalse;
+    for(i=0;i<fs_numServerReferencedPaks;++i) {
+        const char *name=fs_serverReferencedPakNames[i];
+        char normal[MAX_OSPATH], collision[MAX_OSPATH];
+        if(!name || !*name) continue;
+        Com_sprintf(normal,sizeof(normal),"%s.pk3",name);
+        Com_sprintf(collision,sizeof(collision),"%s.%08x.pk3",name,(unsigned)fs_serverReferencedPaks[i]);
+        if((!Q_stricmp(localName,normal)||!Q_stricmp(localName,collision)) &&
+           pak->checksum==fs_serverReferencedPaks[i]) {matched=qtrue;break;}
+    }
+    FS_FreePak(pak);
+    return matched;
+}
+''' + anchor)
+    s=replace(s,'if (FS_idPak(fs_serverReferencedPakNames[i], BASEGAME))',
+        'if (!fs_serverReferencedPakNames[i] || FS_idPak(fs_serverReferencedPakNames[i], BASEGAME))')
+    s=replace(s,'if (FS_CheckDirTraversal(fs_serverReferencedPakNames[i]))',
+        'if (!fs_serverReferencedPakNames[i] || FS_CheckDirTraversal(fs_serverReferencedPakNames[i]) ||\n            !FS_VitaDownloadPath(va("%s.pk3",fs_serverReferencedPakNames[i])))')
+    # Retain exact little-endian PK3 algorithm. Close failed ZIP handles.
+    s=replace(s,'\tuf  = FS_UnzOpen(zipfile);\n\terr = unzGetGlobalInfo(uf, &gi);',
+        '\tuf  = FS_UnzOpen(zipfile);\n    if (!uf) return NULL;\n\terr = unzGetGlobalInfo(uf, &gi);')
+    i=s.index('static pack_t *FS_LoadZipFile(const char *zipfile, const char *basename)\n{')
+    j=s.index('len = 0;',i)
+    s=s[:i]+s[i:j].replace('if (err != UNZ_OK)\n\t{\n\t\treturn NULL;',
+        'if (err != UNZ_OK)\n\t{\n        unzClose(uf);\n\t\treturn NULL;')+s[j:]
+    return s
+edit("src/qcommon/files.c",vita_download_files)
+def vita_fs_mkdir_fail(s):
+    return re.sub(r'Com_Error\(ERR_FATAL, "FS_CreatePath: failed to create path \\"%s\\"",\s*path\);',
+                  r'{ Com_Printf("FS_CreatePath: failed to create path %s\\n",path); return qtrue; }',s)
+edit("src/qcommon/files.c",vita_fs_mkdir_fail)
+edit("src/qcommon/qcommon.h",lambda s:replace(s,
+    '#define PROTOCOL_VERSION         84',
+    '#define PROTOCOL_VERSION         84\n#ifdef __PSP2__\nqboolean FS_VitaDownloadPath(const char *name);\nqboolean FS_VitaVerifyDownload(const char *ospath,const char *localName);\n#endif'))
+def vita_download_transfer(s):
+    s=replace(s,'\tQ_strncpyz(dld.downloadName, localName, sizeof(dld.downloadName));',
+        '''#ifndef DEDICATED
+    if (!dld.systemDownload && (!FS_VitaDownloadPath(localName) || !FS_VitaDownloadPath(remoteName)))
+        Com_Error(ERR_DROP,"Invalid PK3 download path");
+    { extern void VitaDownloadRequested(void); VitaDownloadRequested(); }
+#endif
+\tQ_strncpyz(dld.downloadName, localName, sizeof(dld.downloadName));''')
+    # Check the complete redirected archive before telling server "done".
+    s=replace(s,'\tif (!requestResult)\n\t{\n\t\tif (dld.bWWWDlDisconnected)',
+        '''    if (requestResult && !dld.systemDownload &&
+        !FS_VitaVerifyDownload(dld.downloadTempName,dld.originalDownloadName)) {
+        Com_Printf("Vita: redirected PK3 checksum mismatch or corrupt archive\\n");
+        Sys_Remove(dld.downloadTempName);
+        requestResult=REQUEST_NOK;
+    }
+\tif (!requestResult)
+\t{
+        Sys_Remove(dld.downloadTempName);
+\t\tif (dld.bWWWDlDisconnected)''')
+    s=replace(s,'\tif (FS_FileInPathExists(dld.downloadTempName))\n\t{',
+        '''\tif (FS_FileInPathExists(dld.downloadTempName))
+\t{
+        if (FS_CreatePath(to_ospath)) {
+            Com_AddReliableCommand("wwwdl fail");
+            dld.bWWWDlAborting=qtrue;
+            return;
+        }''')
+    # Same filesystem mount: require successful placement, do not allocate
+    # a whole-map RAM buffer or acknowledge an incomplete copy.
+    i=s.index('\t\tif (Sys_Rename(dld.downloadTempName, to_ospath))')
+    j=s.index('\n\t}\n\telse',i)
+    s=s[:i]+r'''        if (Sys_Rename(dld.downloadTempName,to_ospath)) {
+            Com_Printf("Vita: could not commit temporary download %s\n",dld.downloadTempName);
+            Com_AddReliableCommand("wwwdl fail");
+            dld.bWWWDlAborting=qtrue;
+            return;
+        }'''+s[j:]
+    s=replace(s,'\t\tCom_DPrintf("Downloaded file does not exist (anymore?)',
+        '\t\tCom_Printf("Downloaded file does not exist (anymore?)')
+    s=replace(s,'\t*dld.downloadTempName = *dld.downloadName = 0;',
+        '\tif (!FS_FileInPathExists(to_ospath)) {\n        Com_AddReliableCommand("wwwdl fail");\n        dld.bWWWDlAborting=qtrue;\n        return;\n    }\n\t*dld.downloadTempName = *dld.downloadName = 0;')
+    return s
+edit("src/qcommon/download.c",vita_download_transfer)
+def vita_udp_download(s):
+    # Keep the control connection open even if the redirect offers
+    # disconnected mode, so wwwdl fail can negotiate native UDP fallback.
+    i=s.index('\t\t\t// Check for a disconnected download')
+    j=s.index('\n\t\t\treturn;',i)
+    s=s[:i]+'\t\t\t/* Stay connected for wwwdl fail / UDP fallback. */'+s[j:]
+    s=replace(s,'FS_BuildOSPath(Cvar_VariableString("fs_homepath"), cls.download.downloadTempName, "")',
+                 'FS_BuildOSPath(Cvar_VariableString("fs_homepath"), cls.download.downloadTempName, NULL)')
+    s=replace(s,"\t\t\tcls.download.downloadTempName[strlen(cls.download.downloadTempName) - 1] = '\\0';\n","")
+    # A browser-only URL must not close the game automatically.
+    i=s.index('\t\t\t\tSys_OpenURL(cls.download.downloadName, qtrue);')
+    j=s.index('\n\t\t\t\treturn;',i)
+    s=s[:i]+r'''                cls.download.bWWWDl=qtrue;
+                cls.download.bWWWDlAborting=qtrue;
+                CL_AddReliableCommand("wwwdl ack");
+                CL_AddReliableCommand("wwwdl fail");
+                Com_Printf("Vita: browser-only redirect refused; requesting UDP fallback\n");'''+s[j:]
+    # Signed short on the wire, except -1 redirect marker.
+    s=replace(s,'\telse if (!block)\n\t{',
+        '\telse if (!block && cls.download.downloadBlock < 65535)\n\t{')
+    s=replace(s,'\tif (block == DLTYPE_WWW)\n\t{',
+        '\tif (block == DLTYPE_WWW && cls.download.downloadBlock < 65535)\n\t{')
+    s=replace(s,'\tif (cls.download.downloadBlock != block)',
+        '\tif ((cls.download.downloadBlock & 0xffff) != (block & 0xffff))')
+    s=replace(s,'if (FS_Write(data, size, cls.download.download) == 0)',
+        'if (size > cls.download.downloadSize-cls.download.downloadCount ||\n            FS_Write(data, size, cls.download.download) != size)')
+    s=replace(s,'\t\t\tCom_NextDownload();\n\t\t\treturn;',
+        '\t\t\tCL_WritePacket();\n            Com_Error(ERR_DROP,"Unable to create map download in fs_homepath");\n\t\t\treturn;')
+    s=replace(s,'\t\t\tCom_NextDownload();\n\t\t\treturn;',
+        '\t\t\tCL_WritePacket();\n            Com_Error(ERR_DROP,"Map download write failed or exceeded declared length");\n\t\t\treturn;')
+    s=replace(s,'\t\t\t// rename the file\n\t\t\tFS_SV_Rename(cls.download.downloadTempName, dlDestPath);',
+        r'''            {
+                char temp[MAX_OSPATH],dest[MAX_OSPATH];
+                Q_strncpyz(temp,FS_BuildOSPath(Cvar_VariableString("fs_homepath"),cls.download.downloadTempName,NULL),sizeof(temp));
+                Q_strncpyz(dest,FS_BuildOSPath(Cvar_VariableString("fs_homepath"),dlDestPath,NULL),sizeof(dest));
+                if(cls.download.downloadCount!=cls.download.downloadSize ||
+                   !FS_VitaVerifyDownload(temp,cls.download.downloadName)) {
+                    Sys_Remove(temp);
+                    CL_AddReliableCommand("stopdl");
+                    CL_WritePacket();
+                    Com_Error(ERR_DROP,"Downloaded PK3 failed size/checksum validation");
+                }
+                if(FS_CreatePath(dest) || Sys_Rename(temp,dest))
+                    Com_Error(ERR_DROP,"Unable to commit downloaded PK3 to fs_homepath");
+            }''')
+    return s
+edit("src/client/cl_parse.c",vita_udp_download)
+def vita_curl_download(s):
+    s=replace(s,'return fwrite(ptr, size, nmemb, request->data.fileHandle);',
+        'return fwrite(ptr, 1, size*nmemb, request->data.fileHandle);')
+    s=replace(s,'ETL_curl_easy_setopt(status, request->rawHandle, CURLOPT_MAXREDIRS, 5L);',
+        '''ETL_curl_easy_setopt(status, request->rawHandle, CURLOPT_MAXREDIRS, 5L);
+    ETL_curl_easy_setopt(status, request->rawHandle, CURLOPT_CONNECTTIMEOUT, 12L);
+    ETL_curl_easy_setopt(status, request->rawHandle, CURLOPT_LOW_SPEED_LIMIT, 64L);
+    ETL_curl_easy_setopt(status, request->rawHandle, CURLOPT_LOW_SPEED_TIME, 30L);
+    ETL_curl_easy_setopt(status, request->rawHandle, CURLOPT_PROTOCOLS, (long)(CURLPROTO_HTTP|CURLPROTO_HTTPS));
+    ETL_curl_easy_setopt(status, request->rawHandle, CURLOPT_REDIR_PROTOCOLS, (long)(CURLPROTO_HTTP|CURLPROTO_HTTPS));''')
+    # Always verify certificates; HTTP fallback remains available on server.
+    s=replace(s,'\tDL_InitSSL(request->rawHandle);',
+        '''\tDL_InitSSL(request->rawHandle);
+    ETL_curl_easy_setopt(status, request->rawHandle, CURLOPT_SSL_VERIFYHOST, 2L);
+    ETL_curl_easy_setopt(status, request->rawHandle, CURLOPT_SSL_VERIFYPEER, 1L);
+    if (FS_FileInPathExists("app0:/certs/ca-bundle.crt")) {
+        ETL_curl_easy_setopt(status, request->rawHandle, CURLOPT_CAINFO, "app0:/certs/ca-bundle.crt");
+    }''')
+    return s
+edit("src/qcommon/dl_main_curl.c",vita_curl_download)
+
+edit("etmain/ui/main.menu",lambda s:s.replace("B032","B033").replace("b032","b033"))
 print("Imported",len(applied),"Vita hunks; pending",len(rejected),"reconciliation; skipped",len(skipped),"nonplatform hunks.")

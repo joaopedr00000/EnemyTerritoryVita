@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-import datetime, hashlib, pathlib, subprocess
+import datetime, pathlib, subprocess, uuid
 sha=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
-uid=hashlib.sha256(("EnemyTerritoryVita:"+sha).encode()).hexdigest()
+uid=str(uuid.uuid5(uuid.NAMESPACE_URL,"https://github.com/joaopedr00000/EnemyTerritoryVita/commit/"+sha))
 defines={
-"ETL_BUILD_VERSION":'"2.86.2-vita-'+sha[:12]+'"',
-"ETL_BUILD_VERSION_SHORT":'"2.86.2-vita"',
+"ETL_BUILD_VERSION":'"v2.86.2-vita-'+sha[:12]+'"',
+"ETL_BUILD_VERSION_SHORT":'"v2.86.2-vita"',
 "ETL_BUILD_VERSION_INT":"286020001",
 "ETL_BUILD_PRODUCT_VERSION":"2,86,2,1",
 "ETL_BUILD_PRODUCT_VERSION_STR":'"2.86.2.1"',
