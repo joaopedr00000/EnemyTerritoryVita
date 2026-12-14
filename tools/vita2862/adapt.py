@@ -575,79 +575,9 @@ edit("src/ui/ui_script.c",lambda s:replace(s,"\t\t\tg_editItem          = editIt
                 UI_VitaOpenField(editItem);
             }
 #endif'''))
-# The real menu is exercised by its ordinary onOpen script. No mock IME
-# result or artificial success marker is injected.
-edit("src/ui/ui_main.c",lambda s:replace(s,"\tuiInfo.uiDC.frameTime = realtime - uiInfo.uiDC.realTime;",'''#if defined(__PSP2__) && defined(VITA_BUILTIN_VM)
-    if (trap_Cvar_VariableValue("vita_lab_ime")==1.f) {
-        trap_Cvar_Set("vita_lab_ime","0");
-        Menus_ActivateByName("playonline_connecttoip",qtrue);
-    }
-#endif
-\tuiInfo.uiDC.frameTime = realtime - uiInfo.uiDC.realTime;'''))
 # Fix the renderer alignment warning on the actual vector member, not just
 # the enclosing allocation. Explicitly retain aligned ARM storage.
 edit("src/rendererGLES/tr_local.h",lambda s:replace(s,"\tvec4_t xyz[SHADER_MAX_INDEXES];","\tvec4_t xyz[SHADER_MAX_INDEXES] __attribute__((aligned(16)));"))
-# Explicitly attach instrumentation to the current upstream draw function.
-# A success marker requires live spawned snapshots AND completed draws.
-p="src/client/cl_cgame.c"
-def lab_cgame(s):
-    anchor="\tVM_Call(cgvm, CG_DRAW_ACTIVE_FRAME, cl.serverTime, 0, clc.demo.playing);"
-    if "GAMEPLAY: spawned player, advancing snapshots and active draws for 10 seconds" not in s:
-        s=replace(s,anchor,anchor+'''
-#ifdef __PSP2__
-    { static int start=-1,last=-1,count=0,windows=0;
-      if (cls.state==CA_ACTIVE && cl.snap.valid && !clc.demo.playing &&
-          cl.snap.ps.pm_type==PM_NORMAL && cl.snap.ps.stats[STAT_HEALTH]>0) {
-          if(start<0 || cl.snap.serverTime<last) {start=cl.snap.serverTime;count=0;}
-          if(cl.snap.serverTime>last) ++count;
-          last=cl.snap.serverTime;
-          if(count>=20 && last-start>=10000) {
-              extern void VitaBootLog(const char *);
-              extern void VitaMemoryLog(const char *);
-              VitaBootLog("GAMEPLAY: spawned player, advancing snapshots and active draws for 10 seconds");
-              VitaMemoryLog("gameplay window");
-              start=last;count=0;++windows;
-              if(windows==3 && Cvar_VariableIntegerValue("vita_lab_reconnect")==1) {
-                  Cvar_Set("vita_lab_reconnect","0");
-                  VitaBootLog("LAB: disconnect and second map requested");
-                  Cbuf_AddText("disconnect\\nset sv_pure 0\\nset activeAction \\"team b 1 0 0\\"\\nmap radar\\n");
-              }
-          }
-      } else {start=-1;last=-1;count=0;}
-    }
-#endif''')
-    anchor="\tVM_Call(cgvm, CG_INIT, clc.serverMessageSequence, clc.lastExecutedServerCommand, clc.clientNum, clc.demo.playing, qtrue, (clc.demo.playing ? &dpi : 0), ETLEGACY_VERSION_INT);"
-    if 'VitaBootLog("CG_INIT returned")' not in s:
-        s=replace(s,anchor,anchor+'\n#ifdef __PSP2__\n    {extern void VitaBootLog(const char *);VitaBootLog("CG_INIT returned");}\n#endif')
-    return s
-edit(p,lab_cgame)
-# Whitelisted local fixture only; no user-supplied commands or public server
-# connection. No fixture is ever included inside the normal VPK.
-def lab_start(s):
-    i=s.index("    SceUID lab = sceIoOpen(")
-    j=s.index('\tVitaBootLog("entering frame loop");',i)
-    return s[:i]+'''    SceUID lab = sceIoOpen("ux0:data/ETLegacy/vita3k-match.test", SCE_O_RDONLY, 0);
-    if (lab >= 0) {
-        char mode[32]={0};
-        sceIoRead(lab,mode,sizeof(mode)-1);
-        sceIoClose(lab);
-        sceIoRemove("ux0:data/ETLegacy/vita3k-match.test");
-        if (!strcmp(mode,"ime")) {
-            VitaBootLog("LAB: opening real connect-to-IP menu");
-            Cvar_Set("vita_lab_ime","1");
-        } else {
-            const char *map=!strcmp(mode,"radar") || !strcmp(mode,"radar-pure")?"radar":!strcmp(mode,"goldrush") || !strcmp(mode,"reconnect")?"goldrush":"battery";
-            char cmd[512],stage[96];
-            int pure=!strcmp(mode,"radar-pure");
-            if(!strcmp(mode,"reconnect")) Cvar_Set("vita_lab_reconnect","1");
-            snprintf(stage,sizeof(stage),"LAB: local %s pure=%d requested",map,pure);
-            VitaBootLog(stage);
-            snprintf(cmd,sizeof(cmd),"set fs_game legacy\\nset sv_pure %d\\nset g_gametype 2\\nset g_warmup 0\\nset g_doWarmup 0\\nset g_teamForceBalance 0\\nset sv_maxclients 4\\nset activeAction \\"team b 1 0 0\\"\\nmap %s\\n",pure,map);
-            Cbuf_AddText(cmd);
-        }
-    }
-'''+s[j:]
-edit("src/psp2/sys_main.c",lab_start)
 edit("src/psp2/sys_main.c",lambda s:s.replace("B029","B030").replace("b029","b030"))
 edit("src/psp2/vita_cleanup.c",lambda s:s.replace("#define BUILD 26u","#define BUILD 30u").replace("app0:/legacyvita/pak3_vita.pk3","app0:/legacy/pak3_vita.pk3"))
 
@@ -987,32 +917,6 @@ edit("src/server/sv_client.c",lambda s:replace(s,"\t\t\tcl->pureAuthentic = 1;",
 # UI from that nested call during Com_Error. Let the single full flush
 # restart it after server, renderer, VM and hunk teardown.
 edit("src/client/cl_main.c",lambda s:replace(s,"&& !vitaDisconnectForFlush","&& !vitaDisconnectForFlush && !com_errorEntered"))
-# The disconnect command intentionally longjmps out of command execution.
-# Schedule the second map only on a subsequent live, disconnected frame
-# after normal UI and renderer startup, not in the same command batch.
-def vita_lab_reconnect_stage(s):
-    s=replace(s,'Cvar_Set("vita_lab_reconnect","0");\n                  VitaBootLog("LAB: disconnect and second map requested");\n                  Cbuf_AddText("disconnect\\nset sv_pure 0\\nset activeAction \\"team b 1 0 0\\"\\nmap radar\\n");','''Cvar_Set("vita_lab_reconnect","2");
-                  VitaBootLog("LAB: disconnect and second map requested");
-                  Cbuf_AddText("disconnect\\n");''')
-    return s
-edit("src/client/cl_cgame.c",vita_lab_reconnect_stage)
-def vita_lab_after_disconnect(s):
-    start=s.index("void CL_Frame(int msec)\n{")
-    anchor="\tif (cls.state == CA_DISCONNECTED && !(cls.keyCatchers & KEYCATCH_UI)"
-    i=s.index(anchor,start)
-    return s[:i]+'''#ifdef __PSP2__
-    if (Cvar_VariableIntegerValue("vita_lab_reconnect")==2 &&
-        cls.state==CA_DISCONNECTED && !com_sv_running->integer &&
-        cls.rendererStarted && cls.uiStarted && uivm && !com_errorEntered) {
-        extern void VitaBootLog(const char *);
-        Cvar_Set("vita_lab_reconnect","0");
-        VitaBootLog("LAB: disconnected frame completed; starting radar");
-        Cbuf_AddText("set sv_pure 0\\nset activeAction \\"team b 1 0 0\\"\\nmap radar\\n");
-    }
-#endif
-'''+s[i:]
-edit("src/client/cl_main.c",vita_lab_after_disconnect)
-
 # B030 reconnect: exact ELF symbolication (run 48949634215) puts all
 # invalid-access PCs inside engine _dtoa_r. VitaSDK's _init_vita_reent
 # overwrites shared thread TLS slot 0x89 with a module-local reent; unload
@@ -1089,312 +993,6 @@ def vita_tls_guard(s):
 edit("src/psp2/dll_psp2.c",vita_tls_guard)
 
 
-# B031: user-accessible, single-VPK laboratory. The automation fixture and
-# the in-game buttons share the same whitelist and native engine path.
-def vita_device_lab(s):
-    i=s.index('    SceUID lab = sceIoOpen("ux0:data/ETLegacy/vita3k-match.test"')
-    j=s.index('\tVitaBootLog("entering frame loop");',i)
-    s=s[:i]+r'''    Cvar_Set("vita_lab_status","Select a test from LABORATORY");
-    Cvar_Set("vita_lab_request","");
-    SceUID lab = sceIoOpen("ux0:data/ETLegacy/vita3k-match.test", SCE_O_RDONLY, 0);
-    if (lab >= 0) {
-        char mode[32]={0};
-        sceIoRead(lab,mode,sizeof(mode)-1);
-        sceIoClose(lab);
-        sceIoRemove("ux0:data/ETLegacy/vita3k-match.test");
-        VitaLabBegin(mode);
-    }
-'''+s[j:]
-    s=replace(s,"int wolfet_main(SceSize argc, void *argv)",r'''
-static char vitaLabMode[32];
-static const char *const vitaLabCases[]={"boot","ime","battery","radar","goldrush","radar-pure","reconnect","soak"};
-#define VITA_LAB_COUNT (sizeof(vitaLabCases)/sizeof(vitaLabCases[0]))
-static int vitaLabStart, vitaLabFrames, vitaLabSerial;
-static int vitaLabAll, vitaLabIndex, vitaLabPassed, vitaLabFailed, vitaLabTransition;
-static int vitaLabLastFrame, vitaLabMaxMs, vitaLabOver33, vitaLabAbortIssued;
-static unsigned long long vitaLabSumMs;
-extern int VitaLabReady(void);
-extern int VitaIMEActive(void);
-extern int VitaIMEAbortLab(void);
-static void VitaLabReport(const char *status)
-{
-    char line[256];
-    Cvar_Set("vita_lab_status",status);
-    snprintf(line,sizeof(line),"LAB B032: %s\n",status);
-    VitaLogWrite("ux0:/data/ETLegacy/laboratory-b032.log",line);
-    VitaBootLog(status);
-}
-static void VitaLabMetrics(void)
-{
-    char line[512];
-    SceKernelFreeMemorySizeInfo mem={0};
-    SceKernelThreadInfo thread;
-    int mr,tr;
-    int elapsed=Sys_Milliseconds()-vitaLabStart;
-    mem.size=sizeof(mem);
-    mr=sceKernelGetFreeMemorySize(&mem);
-    memset(&thread,0,sizeof(thread)); thread.size=sizeof(thread);
-    tr=sceKernelGetThreadInfo(sceKernelGetThreadId(),&thread);
-    snprintf(line,sizeof(line),
-        "METRICS stage=%s wall_ms=%d loop_frames=%d loop_fps=%.2f mean_ms=%.2f max_ms=%d over33=%d free_user_kib=%d free_cdram_kib=%d free_phycont_kib=%d last_core=%d affinity=0x%x migrations_total=%d battery_pct=%d",
-        vitaLabMode,elapsed,vitaLabFrames,
-        vitaLabSumMs?1000.0*vitaLabFrames/vitaLabSumMs:0.0,
-        vitaLabFrames?(double)vitaLabSumMs/vitaLabFrames:0.0,
-        vitaLabMaxMs,vitaLabOver33,
-        mr>=0?(int)(mem.size_user/1024u):-1,
-        mr>=0?(int)(mem.size_cdram/1024u):-1,
-        mr>=0?(int)(mem.size_phycont/1024u):-1,
-        tr>=0?thread.lastExecutedCpuId:-1,
-        tr>=0?(unsigned)thread.currentCpuAffinityMask:0u,
-        tr>=0?thread.changeCpuCount:-1,scePowerGetBatteryLifePercent());
-    VitaBootLog(line);
-    VitaLogWrite("ux0:/data/ETLegacy/laboratory-b032.log",line);
-    VitaLogWrite("ux0:/data/ETLegacy/laboratory-b032.log","\n");
-}
-static void VitaLabBegin(const char *mode)
-{
-    char cmd[512], stage[128];
-    const char *map;
-    int pure;
-    if (!strcmp(mode,"cancel")) {
-        if (VitaIMEActive()) VitaIMEAbortLab();
-        vitaLabMode[0]=0;
-        vitaLabAll=0;
-        Cvar_Set("vita_lab_ime_auto","0");
-        Cvar_Set("vita_lab_reconnect","0");
-        Cvar_Set("vita_lab_ime","0");
-        VitaLabReport("CANCELLED - partial results retained");
-        if (!VitaLabReady()) Cbuf_AddText("disconnect\n");
-        return;
-    }
-    if (vitaLabMode[0]) return;
-    if (!strcmp(mode,"menu")) {
-        Cvar_Set("vita_lab_menu","1");
-        return;
-    }
-    if (!strcmp(mode,"all")) {
-        if (vitaLabAll) return;
-        vitaLabAll=1;vitaLabIndex=0;vitaLabPassed=0;vitaLabFailed=0;
-        vitaLabTransition=Sys_Milliseconds();
-        VitaLabReport("AUTO BEGIN: eight local stages; no user input required");
-        if (!VitaLabReady()) Cbuf_AddText("disconnect\n");
-        return;
-    }
-    if (strcmp(mode,"boot") && strcmp(mode,"ime") &&
-        strcmp(mode,"battery") && strcmp(mode,"radar") &&
-        strcmp(mode,"goldrush") && strcmp(mode,"radar-pure") &&
-        strcmp(mode,"reconnect") && strcmp(mode,"soak")) return;
-    Q_strncpyz(vitaLabMode,mode,sizeof(vitaLabMode));
-    vitaLabStart=Sys_Milliseconds();vitaLabLastFrame=vitaLabStart;
-    vitaLabFrames=0;vitaLabSumMs=0;vitaLabMaxMs=0;vitaLabOver33=0;
-    vitaLabAbortIssued=0;
-    Cvar_Set("vita_lab_windows","0");
-    Cvar_Set("vita_lab_pure_ok","0");
-    Cvar_Set("vita_lab_serial",va("%d",++vitaLabSerial));
-    Cvar_Set("vita_lab_reconnect",!strcmp(mode,"reconnect")?"1":"0");
-    snprintf(stage,sizeof(stage),"RUNNING: %s (%d/%u)",mode,vitaLabAll?vitaLabIndex+1:1,(unsigned)(vitaLabAll?VITA_LAB_COUNT:1));
-    VitaLabReport(stage);
-    VitaMemoryLog("lab stage start");
-    if (!strcmp(mode,"boot")) return;
-    if (!strcmp(mode,"ime")) {
-        VitaBootLog("LAB: opening real connect-to-IP menu");
-        Cvar_Set("vita_lab_ime_outcome","0");
-        Cvar_Set("vita_lab_ime_auto",vitaLabAll?"1":"0");
-        Cvar_Set("vita_lab_ime","1");
-        if (!vitaLabAll) {
-            VitaLabReport("IME: manually verify typing, confirm and cancel");
-            vitaLabMode[0]=0;
-        }
-        return;
-    }
-    map=(!strcmp(mode,"radar") || !strcmp(mode,"radar-pure"))?"radar":
-        (!strcmp(mode,"goldrush") || !strcmp(mode,"reconnect") || !strcmp(mode,"soak"))?"goldrush":"battery";
-    pure=!strcmp(mode,"radar-pure");
-    snprintf(stage,sizeof(stage),"LAB: local %s pure=%d requested",map,pure);
-    VitaBootLog(stage);
-    snprintf(cmd,sizeof(cmd),"set fs_game legacy\nset sv_pure %d\nset g_gametype 2\nset g_warmup 0\nset g_doWarmup 0\nset g_teamForceBalance 0\nset sv_maxclients 4\nset activeAction \"team b 1 0 0\"\nmap %s\n",pure,map);
-    Cbuf_AddText(cmd);
-}
-static void VitaLabFinish(int passed)
-{
-    char status[160];
-    VitaLabMetrics();
-    snprintf(status,sizeof(status),"STAGE %s: %s (%d windows / %d frames)",
-        passed?"PASS":"FAIL",vitaLabMode,Cvar_VariableIntegerValue("vita_lab_windows"),vitaLabFrames);
-    VitaLabReport(status);
-    Cvar_Set("vita_lab_reconnect","0");
-    Cvar_Set("vita_lab_ime_auto","0");
-    Cvar_Set("vita_lab_ime","0");
-    vitaLabMode[0]=0;
-    if (!vitaLabAll) return;
-    if(passed) ++vitaLabPassed; else ++vitaLabFailed;
-    ++vitaLabIndex;
-    vitaLabTransition=Sys_Milliseconds();
-    if (!VitaLabReady() && !VitaIMEActive()) Cbuf_AddText("disconnect\n");
-}
-static void VitaLabFrame(void)
-{
-    char request[32],status[160];
-    int windows,goal,elapsed,now,delta,ime;
-    Cvar_VariableStringBuffer("vita_lab_request",request,sizeof(request));
-    if (request[0]) {
-        Cvar_Set("vita_lab_request","");
-        if (!vitaLabAll || !strcmp(request,"cancel")) VitaLabBegin(request);
-    }
-    now=Sys_Milliseconds();
-    if (!vitaLabMode[0]) {
-        if (!vitaLabAll) return;
-        if (!VitaLabReady() || VitaIMEActive()) {
-            if (now-vitaLabTransition>45000) {
-                VitaLabReport("AUTO FAIL: transition blocked; remaining stages not executed");
-                vitaLabAll=0;
-            }
-            return;
-        }
-        if (vitaLabIndex>=(int)VITA_LAB_COUNT) {
-            snprintf(status,sizeof(status),"AUTO %s: %d passed, %d failed, %u total",
-                vitaLabFailed?"FAIL":"PASS",vitaLabPassed,vitaLabFailed,(unsigned)VITA_LAB_COUNT);
-            vitaLabAll=0;
-            VitaLabReport(status);
-            Cvar_Set("vita_lab_menu","1");
-        } else VitaLabBegin(vitaLabCases[vitaLabIndex]);
-        return;
-    }
-    ++vitaLabFrames;
-    delta=now-vitaLabLastFrame;vitaLabLastFrame=now;
-    if(delta>=0) {
-        vitaLabSumMs+=(unsigned)delta;
-        if(delta>vitaLabMaxMs) vitaLabMaxMs=delta;
-        if(delta>33) ++vitaLabOver33;
-    }
-    elapsed=now-vitaLabStart;
-    windows=Cvar_VariableIntegerValue("vita_lab_windows");
-    goal=!strcmp(vitaLabMode,"soak")?18:!strcmp(vitaLabMode,"reconnect")?6:3;
-    if (!strcmp(vitaLabMode,"ime")) {
-        ime=Cvar_VariableIntegerValue("vita_lab_ime_outcome");
-        if (ime==2) { VitaLabFinish(1);return; }
-        if (ime<0) { VitaLabFinish(0);return; }
-        if (VitaIMEActive() && elapsed>=1500 && !vitaLabAbortIssued) {
-            vitaLabAbortIssued=1;
-            if (VitaIMEAbortLab()<0) VitaBootLog("LAB: IME abort unsupported or failed");
-        }
-        if(elapsed>15000) { VitaLabFinish(0);return; }
-        return;
-    }
-    if ((!strcmp(vitaLabMode,"boot") && vitaLabFrames>=600) ||
-        (strcmp(vitaLabMode,"boot") && windows>=goal &&
-         (strcmp(vitaLabMode,"radar-pure") || Cvar_VariableIntegerValue("vita_lab_pure_ok")==1) &&
-         (strcmp(vitaLabMode,"reconnect") || Cvar_VariableIntegerValue("vita_lab_reconnect")==0))) {
-        VitaLabFinish(1);
-    } else if (elapsed>(!strcmp(vitaLabMode,"soak")?1200000:600000)) {
-        VitaLabFinish(0);
-    }
-}
-
-int wolfet_main(SceSize argc, void *argv)''')
-    s=replace(s,"\t\tCom_Frame( );","\t\tCom_Frame( );\n        VitaLabFrame();")
-    return s.replace("B030","B032").replace("b030","b032")
-edit("src/psp2/sys_main.c",vita_device_lab)
-edit("src/psp2/vita_cleanup.c",lambda s:replace(s,"#define BUILD 30u","#define BUILD 32u"))
-def vita_device_lab_windows(s):
-    s=replace(s,"static int start=-1,last=-1,count=0,windows=0;",
-              """static int start=-1,last=-1,count=0,windows=0,serial=-1;
-      int currentSerial=Cvar_VariableIntegerValue("vita_lab_serial");
-      if (serial!=currentSerial) {
-          serial=currentSerial;start=last=-1;count=windows=0;
-      }""")
-    return replace(s,"start=last;count=0;++windows;",
-                   'start=last;count=0;++windows;\n              Cvar_Set("vita_lab_windows",va("%d",windows));')
-edit("src/client/cl_cgame.c",vita_device_lab_windows)
-# The normal main menu retains its buttons and gains a dedicated launcher.
-def vita_device_lab_menu(s):
-    s=replace(s,"// Version //",r'''
-    BUTTON( 6, 360, MENU_WIDTH-12, 26, "LABORATORY", .26, 18, close main ; open vita_laboratory )
-
-// Version //''')
-    s+=r'''
-
-menuDef {
-    name "vita_laboratory"
-    visible 0
-    fullscreen 0
-    rect $evalint(__WINDOW_WIDTH/2-188) 40 376 380
-    style WINDOW_STYLE_FILLED
-    backcolor .06 .08 .07 .98
-    border WINDOW_BORDER_FULL
-    bordercolor .4 .5 .4 1
-    onEsc { close vita_laboratory ; open main }
-    SUBWINDOW( 0, 0, 376, 380, "VITA LABORATORY - B032" )
-    BUTTON( 12, 26, 170, 30, "BOOT / 600 FRAMES", .24, 20, setcvar vita_lab_request boot )
-    BUTTON( 194, 26, 170, 30, "NATIVE KEYBOARD", .24, 20, close vita_laboratory ; open main ; setcvar vita_lab_request ime )
-    BUTTON( 12, 64, 170, 30, "BATTERY (MAP)", .25, 20, close vita_laboratory ; open main ; setcvar vita_lab_request battery )
-    BUTTON( 194, 64, 170, 30, "RADAR", .28, 20, close vita_laboratory ; open main ; setcvar vita_lab_request radar )
-    BUTTON( 12, 102, 170, 30, "GOLD RUSH", .28, 20, close vita_laboratory ; open main ; setcvar vita_lab_request goldrush )
-    BUTTON( 194, 102, 170, 30, "RADAR PURE (LOCAL)", .23, 20, close vita_laboratory ; open main ; setcvar vita_lab_request radar-pure )
-    BUTTON( 12, 140, 170, 30, "RECONNECT", .27, 20, close vita_laboratory ; open main ; setcvar vita_lab_request reconnect )
-    BUTTON( 194, 140, 170, 30, "SOAK / 180s", .26, 20, close vita_laboratory ; open main ; setcvar vita_lab_request soak )
-    LABEL( 12, 190, 352, 18, "Last test status:", .25, ITEM_ALIGN_LEFT, 0, 13 )
-    CVARLABEL( 12, 212, 352, 44, "vita_lab_status", .23, ITEM_ALIGN_LEFT, 0, 10 )
-    BUTTON( 12, 252, 352, 30, "RUN ALL TESTS - AUTOMATIC", .29, 20, close vita_laboratory ; open main ; setcvar vita_lab_request all )
-    LABEL( 12, 285, 352, 16, "Logs: ux0:data/ETLegacy/laboratory-b032.log", .19, ITEM_ALIGN_LEFT, 0, 11 )
-    BUTTON( 12, 332, 170, 30, "CANCEL TEST", .26, 20, setcvar vita_lab_request cancel )
-    BUTTON( 194, 332, 170, 30, "BACK", .28, 20, close vita_laboratory ; open main )
-}
-'''
-    return s
-edit("etmain/ui/main.menu",vita_device_lab_menu)
-def vita_lab_menu_fixture(s):
-    anchor='    if (trap_Cvar_VariableValue("vita_lab_ime")==1.f) {'
-    return replace(s,anchor,r'''    if (trap_Cvar_VariableValue("vita_lab_menu")==1.f) {
-        extern void VitaBootLog(const char *);
-        trap_Cvar_Set("vita_lab_menu","0");
-        Menus_CloseByName("main");
-        if (Menus_ActivateByName("vita_laboratory",qtrue))
-            VitaBootLog("LAB: device laboratory menu opened");
-    }
-'''+anchor)
-edit("src/ui/ui_main.c",vita_lab_menu_fixture)
-
-
-# B032: only begin the next test after a real disconnected, initialized UI
-# frame. No stacked map/disconnect commands across Com_Error longjmps.
-edit("src/client/cl_main.c",lambda s:replace(s,"void CL_Frame(int msec)\n{",r'''
-#ifdef __PSP2__
-int VitaLabReady(void)
-{
-    return cls.state==CA_DISCONNECTED && !com_sv_running->integer &&
-           cls.rendererStarted && cls.uiStarted && uivm && !com_errorEntered;
-}
-#endif
-void CL_Frame(int msec)
-{'''))
-# Pure result comes from the genuine upstream acceptance branch.
-edit("src/server/sv_client.c",lambda s:replace(s,'Com_Printf("Vita pure: server accepted verified package references\\n");','Com_Printf("Vita pure: server accepted verified package references\\n");\n            Cvar_Set("vita_lab_pure_ok","1");'))
-# The IME test exercises the native dialog from the real IP menu. Abort is
-# an OS API, not a fake result or injection of virtual keystrokes.
-def vita_lab_ime_auto(s):
-    s=replace(s,'int VitaIMEActive(void){return active;}',
-              'int VitaIMEActive(void){return active;}\nint VitaIMEAbortLab(void){return active?sceImeDialogAbort():-1;}')
-    s=replace(s,'if(rc<0){target[0]=0;return 0;}',
-              '''if(rc<0){
-        if(Cvar_VariableIntegerValue("vita_lab_ime_auto")==1 &&
-           !Q_stricmp(target,"ui_connectToIPAddress"))
-            Cvar_Set("vita_lab_ime_outcome","-1");
-        target[0]=0;return 0;
-    }
-    if(Cvar_VariableIntegerValue("vita_lab_ime_auto")==1 &&
-       !Q_stricmp(target,"ui_connectToIPAddress"))
-        Cvar_Set("vita_lab_ime_outcome","1");''')
-    s=replace(s,'    active=0;\n    if(accepted) {',
-              '''    active=0;
-    if(Cvar_VariableIntegerValue("vita_lab_ime_auto")==1 &&
-       !Q_stricmp(target,"ui_connectToIPAddress"))
-        Cvar_Set("vita_lab_ime_outcome",rc>=0 && term>=0 && !accepted?"2":"-1");
-    if(accepted) {''')
-    return s
-edit("src/psp2/vita_ime.c",vita_lab_ime_auto)
-
-
 # B033: standard v2.86.2 network user-agent, validated protocol 84,
 # direct LAN UDP, and checked downloads. Keep actual platform/build ID
 # locally and do not claim a desktop executable or bypass server purity.
@@ -1402,11 +1000,6 @@ def vita_network_version(s):
     return replace(s,'Cvar_Get("etVersion", ET_VERSION, CVAR_USERINFO | CVAR_ROM);',
                    'Cvar_Get("etVersion", PRODUCT_LABEL " v2.86.2", CVAR_USERINFO | CVAR_ROM);')
 edit("src/client/cl_cvars.c",vita_network_version)
-edit("src/cgame/cg_main.c",lambda s:replace(s,
-    'trap_Cvar_Set("cg_etVersion", va(PRODUCT_LABEL " v%c.%s %s", versionString[0], versionString + 1, CPUSTRING));',
-    'trap_Cvar_Set("cg_etVersion", PRODUCT_LABEL " v2.86.2");').replace(
-    'trap_Cvar_Set("cg_etVersion", versionString[0] ? versionString : "(undetected)");',
-    'trap_Cvar_Set("cg_etVersion", PRODUCT_LABEL " v2.86.2");'))
 def vita_direct_connect(s):
     s=replace(s,'\tCL_RequestMasterData(qtrue);\n','')
     s=replace(s,'\tip_port = NET_AdrToString(&clc.serverAddress);',
@@ -1448,8 +1041,8 @@ def vita_writable_root(s):
     return sceIoGetstat(path,&st)>=0 && SCE_S_ISDIR(st.st_mode);
 }'''+s[j:]
 edit("src/psp2/sys_psp2.c",vita_writable_root)
-edit("src/psp2/sys_main.c",lambda s:s.replace('ux0:data/ETLegacy','ux0:/data/ETLegacy').replace('B032','B033').replace('b032','b033'))
-edit("src/psp2/vita_cleanup.c",lambda s:replace(s,"#define BUILD 32u","#define BUILD 33u"))
+edit("src/psp2/sys_main.c",lambda s:s.replace('ux0:data/ETLegacy','ux0:/data/ETLegacy').replace('B030','B034').replace('b030','b034'))
+edit("src/psp2/vita_cleanup.c",lambda s:replace(s,"#define BUILD 30u","#define BUILD 34u"))
 # Build the correct OS path without guessing or stripping a character
 # from the end of the filename. Reject path traversal and mount prefixes.
 def vita_download_files(s):
@@ -1622,5 +1215,30 @@ def vita_curl_download(s):
     return s
 edit("src/qcommon/dl_main_curl.c",vita_curl_download)
 
-edit("etmain/ui/main.menu",lambda s:s.replace("B032","B033").replace("b032","b033"))
+
+
+# B034: retail gameplay only. Remove the old optional automation fixture
+# inherited from the Vita-specific source tree, not the normal engine loop.
+def vita_game_only(s):
+    start=s.index("    /* Opt-in laboratory fixture:")
+    end=s.index('\tVitaBootLog("entering frame loop");',start)
+    s=s[:start]+s[end:]
+    # B033 ran out of kernel user memory loading cgame; return 16 MiB to
+    # the system pool without shrinking the 40 MiB zone or 48 MiB hunk.
+    s=replace(s,"_newlib_heap_size_user = 160u * 1024u * 1024u;",
+                "_newlib_heap_size_user = 144u * 1024u * 1024u;")
+    return s.replace("160 MiB heap, extended memory requested",
+                     "144 MiB heap, extended memory requested")
+edit("src/psp2/sys_main.c",vita_game_only)
+# Reserve module space before loading assets. Keep the existing GPU pools
+# without changing the user's graphics settings.
+edit("src/psp2/psp2_glimp.c",lambda s:replace(s,
+    "96*1024*1024, reserve*1024*1024, 8*1024*1024,",
+    "104*1024*1024, reserve*1024*1024, 8*1024*1024,"))
+# Preserve normal logs, and never package automatic test entry points.
+for path in ("src/psp2/sys_main.c","src/client/cl_main.c","src/client/cl_cgame.c",
+             "src/ui/ui_main.c","src/psp2/vita_ime.c","etmain/ui/main.menu"):
+    content=pathlib.Path(path).read_text()
+    assert not any(x in content for x in ("vita_lab_","VitaLab","vita3k-match.test","vita_laboratory","RUN ALL TESTS")),path
+
 print("Imported",len(applied),"Vita hunks; pending",len(rejected),"reconciliation; skipped",len(skipped),"nonplatform hunks.")
