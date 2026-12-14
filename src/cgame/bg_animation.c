@@ -817,6 +817,13 @@ static void BG_ParseCommands(char **input, animScriptItem_t *scriptItem, animMod
 			Com_Memset(command, 0, sizeof(*command));
 		}
 
+		// Legacy 2.86 scripts include an empty choice. Keep its zeroed slot
+		// because command selection indexes modulo numCommands.
+		if (!Q_stricmp(token, "NOOP"))
+		{
+			continue;
+		}
+
 		command->bodyPart[partIndex] = BG_IndexForString(token, animBodyPartsStr, qtrue);
 		if (command->bodyPart[partIndex] > 0)
 		{

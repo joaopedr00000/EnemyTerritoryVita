@@ -56,6 +56,10 @@ static int dl_initialized = 0;
 static CURLM *dl_multi   = NULL;
 static CURL  *dl_request = NULL;
 static FILE  *dl_file    = NULL;
+#ifdef __PSP2__
+static unsigned int dl_lastReport;
+static double dl_received, dl_expected;
+#endif
 
 /**
  * @struct write_result_s
@@ -94,6 +98,16 @@ static size_t DL_cb_FWriteFile(void *ptr, size_t size, size_t nmemb, void *strea
  */
 static int DL_cb_Progress(void *clientp, double dltotal, double dlnow, double ultotal, double ulnow)
 {
+#ifdef __PSP2__
+	if (dltotal > 0 && dl_expected != dltotal)
+	{
+		dl_expected = dltotal;
+		Cvar_SetValue("cl_downloadSize", (float)dltotal);
+	}
+	if (dl_received == dlnow)
+		return 0;
+	dl_received = dlnow;
+#endif
 	Cvar_SetValue("cl_downloadCount", (float)dlnow);
 	return 0;
 }
@@ -214,6 +228,9 @@ int DL_BeginDownload(char *localName, const char *remoteName)
     curl_easy_setopt(dl_request, CURLOPT_LOW_SPEED_TIME, 45L);
     curl_easy_setopt(dl_request, CURLOPT_PROTOCOLS_STR, "http,https");
     curl_easy_setopt(dl_request, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+    dl_lastReport = Sys_Milliseconds();
+    dl_received = dl_expected = 0;
+    Cvar_SetValue("cl_downloadCount", 0);
     Com_Printf("Vita HTTP download initialized\n");
 #endif
     curl_easy_setopt(dl_request, CURLOPT_USERAGENT, va("%s %s", APP_NAME "/" APP_VERSION, curl_version()));
@@ -354,32 +371,41 @@ dlStatus_t DL_DownloadLoop(void)
 		return DL_FAILED;
 	}
 
-	if ((status = curl_multi_perform(dl_multi, &dls)) == CURLM_CALL_MULTI_PERFORM && dls)
-	{
+	status = curl_multi_perform(dl_multi, &dls);
+	if (status == CURLM_CALL_MULTI_PERFORM)
 		return DL_CONTINUE;
-	}
 
-	while ((msg = curl_multi_info_read(dl_multi, &dls)) && msg->easy_handle != dl_request)
-		;
-
-	if (!msg || msg->msg != CURLMSG_DONE)
+	if (status != CURLM_OK)
 	{
-		return DL_CONTINUE;
-	}
-
-	if (msg->data.result != CURLE_OK)
-	{
-		err = curl_easy_strerror(msg->data.result);
+		err = curl_multi_strerror(status);
 	}
 	else
 	{
-		err = NULL;
+		while ((msg = curl_multi_info_read(dl_multi, &dls)) &&
+		       (msg->easy_handle != dl_request || msg->msg != CURLMSG_DONE))
+			;
+
+		if (!msg)
+		{
+#ifdef __PSP2__
+			unsigned int now = Sys_Milliseconds();
+			if (now - dl_lastReport >= 10000u)
+			{
+				Com_Printf("Vita HTTP: %.0f bytes received (expected %.0f)\n", dl_received, dl_expected);
+				dl_lastReport = now;
+			}
+#endif
+			return DL_CONTINUE;
+		}
+		if (msg->data.result != CURLE_OK)
+			err = curl_easy_strerror(msg->data.result);
 	}
 
 	curl_multi_remove_handle(dl_multi, dl_request);
 	curl_easy_cleanup(dl_request);
 
-	fclose(dl_file);
+	if (fclose(dl_file) != 0 && !err)
+		err = "could not flush download to storage";
 	dl_file = NULL;
 
 	dl_request = NULL;
@@ -392,5 +418,8 @@ dlStatus_t DL_DownloadLoop(void)
 		return DL_FAILED;
 	}
 
+#ifdef __PSP2__
+	Com_Printf("Vita HTTP: completed %.0f bytes\n", dl_received);
+#endif
 	return DL_DONE;
 }
