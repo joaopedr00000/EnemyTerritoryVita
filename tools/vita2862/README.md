@@ -13,3 +13,7 @@ CI does not publish the imported upstream history: the Actions token lacks workf
 
 ## B034 game-only build
 The in-game laboratory and its automated runner have been removed. The VPK contains the regular game menu, local matches, online play and normal diagnostic logs. Engine heap 144 MiB; extended RAM request remains enabled. The build performs compile and package integrity checks, not automated gameplay. Install original assets in `ux0:/data/ETLegacy/etmain/`.
+
+## B035 60 FPS game profile
+Targets 960x544, 60 FPS cap, 500/222 MHz manually configured, nominal 381 MiB MAIN via optional DMR (+16 MiB request on the existing extended-memory profile), 16 MiB CDRAM reserve, 144 MiB engine heap. Native VitaGL renderer; persistent texture workers on user CPU1 and CPU2, existing audio CPU3 capability probe, MD3 position and mono PCM NEON paths. Audio hardware block is 512 samples. Normal logs record sampled memory minima, frame intervals, swap wait, audio paint duration; GPU execution and per-core utilization require external hardware profiling. No embedded laboratory, no official release. DMR/CapUnlocker are external plugins and no system files or clocks are modified.
+VitaGL is built at `a226645aa83088ec6824b3e2c695c9bdf5b51217`, the revision in the VitaSDK package recipe, rather than from a floating package.

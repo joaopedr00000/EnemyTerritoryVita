@@ -1241,4 +1241,282 @@ for path in ("src/psp2/sys_main.c","src/client/cl_main.c","src/client/cl_cgame.c
     content=pathlib.Path(path).read_text()
     assert not any(x in content for x in ("vita_lab_","VitaLab","vita3k-match.test","vita_laboratory","RUN ALL TESTS")),path
 
+
+# B035: game-only 60 Hz profile, optional memory growth, actual workers,
+# SIMD on independent numeric data, and measured performance counters.
+def vita35_start(s):
+    s=replace(s,"int main(int argc, char **argv) {",r'''
+extern int sceAppMgrGrowMemory(SceSize size, int killMiniApps);
+static void VitaGrowBudget(void)
+{
+    SceKernelFreeMemorySizeInfo before={0},after={0};
+    char msg[240];
+    int a,b,rc;
+    before.size=sizeof(before);after.size=sizeof(after);
+    a=sceKernelGetFreeMemorySize(&before);
+    /* Extended-memory profile requests 365 MiB nominal. Ask only for
+       the remaining 16 MiB, never kill other apps or assume success. */
+    rc=sceAppMgrGrowMemory(16u*1024u*1024u,0);
+    b=sceKernelGetFreeMemorySize(&after);
+    snprintf(msg,sizeof(msg),"[RAM-bound] growth request=16MiB rc=0x%08x free_user_before=%dKiB after=%dKiB; total budget not measured",
+        (unsigned)rc,a>=0?(int)(before.size_user/1024):-1,b>=0?(int)(after.size_user/1024):-1);
+    VitaBootLog(msg);
+}
+extern void VitaPerfFrame(void);
+int main(int argc, char **argv) {''')
+    s=replace(s,'    VitaCleanupReport();','    VitaCleanupReport();\n    VitaGrowBudget();')
+    s=replace(s,'\t\tCom_Frame( );','\t\tCom_Frame( );\n        VitaPerfFrame();')
+    s=replace(s,'0, SCE_KERNEL_CPU_MASK_USER_0 | SCE_KERNEL_CPU_MASK_USER_1, NULL);',
+                '0, SCE_KERNEL_CPU_MASK_USER_0, NULL);')
+    s=s.replace('engine eligible for user CPUs 0 and 1','engine owner pinned to CPU0')
+    return s.replace("B034","B035").replace("b034","b035")
+edit("src/psp2/sys_main.c",vita35_start)
+edit("src/psp2/vita_cleanup.c",lambda s:replace(s,"#define BUILD 34u","#define BUILD 35u"))
+def vita35_pacing(s):
+    s=replace(s,'com_maxfps = Cvar_Get("com_maxfps", "125", CVAR_ARCHIVE /*|CVAR_LATCH*/);',
+      'com_maxfps = Cvar_Get("com_maxfps", "60", CVAR_ARCHIVE /*|CVAR_LATCH*/);')
+    s=replace(s,'Cvar_CheckRange(com_maxfps, 20, 500, qtrue);',
+      'Cvar_CheckRange(com_maxfps, 60, 60, qtrue);')
+    # Keep the original event/time and simulation path. No catch-up burst
+    # after a slow frame; only presentation pacing is adjusted.
+    s=replace(s,'\t\t\tminUsec -= bias;',
+       '\t\t\tminUsec -= bias;\n#ifdef __PSP2__\n            minUsec=16667;bias=0;\n#endif')
+    return s
+edit("src/qcommon/common.c",vita35_pacing)
+def vita35_gl(s):
+    s=replace(s,'Cvar_Get("r_vitaMSAA", "2", CVAR_ARCHIVE | CVAR_LATCH);',
+      'Cvar_Get("r_vitaMSAA", "0", CVAR_ARCHIVE | CVAR_LATCH);')
+    s=replace(s,'Cvar_Get("r_vitaCdramReserve", "8", CVAR_ARCHIVE | CVAR_LATCH);',
+      'Cvar_Get("r_vitaCdramReserve", "16", CVAR_ARCHIVE | CVAR_LATCH);')
+    s=replace(s,'if (reserve < 8) reserve = 8;','if (reserve < 16) reserve = 16;')
+    s=replace(s,'\tglConfig->vidWidth = r_vidModes[r_mode->integer].width;\n\tglConfig->vidHeight = r_vidModes[r_mode->integer].height;',
+      '\tr_mode->integer=3;\n\tglConfig->vidWidth=960;\n\tglConfig->vidHeight=544;')
+    # Maintain 104 MiB kernel reserve, do not enlarge the fixed heap.
+    s=replace(s,'\tvglSwapBuffers(VitaIMEActive() ? GL_TRUE : GL_FALSE);',
+      '''    extern void VitaPerfPresent(unsigned);
+    unsigned long long start=sceKernelGetProcessTimeWide();
+    vglSwapBuffers(VitaIMEActive() ? GL_TRUE : GL_FALSE);
+    VitaPerfPresent((unsigned)(sceKernelGetProcessTimeWide()-start));''')
+    s=replace(s,'\t\tRen_Print("vitaGL initialized successfully!\\n");',
+      '\t\tRen_Print("vitaGL initialized successfully!\\n");\n        {extern void VitaPerfGraphicsReady(void);VitaPerfGraphicsReady();}')
+    return s
+edit("src/psp2/psp2_glimp.c",vita35_gl)
+# Performance logging uses measured phases, not invented GPU or per-core
+# percentages. Swap latency includes queueing and display; not GPU time.
+pathlib.Path("src/psp2/vita_perf.c").write_text(r'''
+#include <vitasdk.h>
+#include <vitaGL.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+#include <stdatomic.h>
+extern void VitaBootLog(const char *);
+static unsigned graphicsReady, presentCount, presentMax;
+static uint64_t presentSum;
+static atomic_uint audioMax, audioTotal, audioCalls;
+static unsigned hist[201], frames, slow, peak, minUser=~0u,minCdram=~0u,minVram=~0u,minRam=~0u;
+static uint64_t last, sum;
+void VitaPerfGraphicsReady(void){graphicsReady=1;}
+void VitaPerfPresent(unsigned us){++presentCount;presentSum+=us;if(us>presentMax)presentMax=us;}
+void VitaPerfAudio(unsigned us){
+    unsigned old=atomic_load(&audioMax);
+    while(us>old && !atomic_compare_exchange_weak(&audioMax,&old,us)){}
+    atomic_fetch_add(&audioTotal,us);atomic_fetch_add(&audioCalls,1);
+}
+void VitaPerfFrame(void){
+    uint64_t now=sceKernelGetProcessTimeWide();
+    unsigned d,i,p99=0,n=0,ac,at,am;
+    char msg[384];
+    SceKernelFreeMemorySizeInfo m={0};
+    if(!last){last=now;return;}
+    d=(unsigned)(now-last);last=now;
+    ++frames;sum+=d;if(d>peak)peak=d;if(d>17242)++slow;
+    ++hist[d/1000<200?d/1000:200];
+    if(frames%60==0){
+        m.size=sizeof(m);
+        if(sceKernelGetFreeMemorySize(&m)>=0){
+            if(m.size_user<minUser)minUser=m.size_user;
+            if(m.size_cdram<minCdram)minCdram=m.size_cdram;
+        }
+        if(graphicsReady){
+            unsigned v=(unsigned)vglMemFree(VGL_MEM_VRAM),r=(unsigned)vglMemFree(VGL_MEM_RAM);
+            if(v<minVram)minVram=v;if(r<minRam)minRam=r;
+        }
+    }
+    if(frames<300)return;
+    for(i=0;i<=200;++i){n+=hist[i];if(n>=297){p99=i;break;}}
+    snprintf(msg,sizeof(msg),"[CPU/GPU/bandwidth-bound: undetermined] loop_fps=%.2f mean_us=%u p99_ms_bucket=%u max_us=%u late=%u/%u swap_mean_us=%u swap_max_us=%u; swap wait is not GPU execution time",
+        sum?1000000.0*frames/sum:0.0,(unsigned)(sum/frames),p99,peak,slow,frames,
+        presentCount?(unsigned)(presentSum/presentCount):0,presentMax);
+    VitaBootLog(msg);
+    snprintf(msg,sizeof(msg),"[RAM-bound/VMEM-bound: pressure sample] min_system_user_KiB=%d min_system_cdram_KiB=%d min_vgl_ram_KiB=%d min_vgl_vram_KiB=%d; sampled minima not allocator peak",
+        minUser==~0u?-1:(int)(minUser/1024),minCdram==~0u?-1:(int)(minCdram/1024),
+        minRam==~0u?-1:(int)(minRam/1024),minVram==~0u?-1:(int)(minVram/1024));
+    VitaBootLog(msg);
+    ac=atomic_exchange(&audioCalls,0);at=atomic_exchange(&audioTotal,0);am=atomic_exchange(&audioMax,0);
+    snprintf(msg,sizeof(msg),"[CPU-bound: audio mixer measured] calls=%u mean_us=%u max_us=%u target_us=1000; excludes audio device blocking",
+        ac,ac?at/ac:0,am);
+    VitaBootLog(msg);
+    memset(hist,0,sizeof(hist));frames=slow=peak=presentCount=presentMax=0;sum=presentSum=0;
+}
+''')
+# Real persistent jobs on two independent user cores. Workers never call
+# GL, zone, filesystem or VM functions. Semaphores provide publication.
+def vita35_resample(s):
+    start=s.find("static void ResampleRows(")
+    if start<0:start=s.index("static void ResampleTexture(")
+    end=s.index("\n/**",s.index("static void ResampleTexture(",start))
+    # Keep non-Vita compilation valid; this generator targets Vita only.
+    return s[:start]+r'''
+#include <psp2/kernel/threadmgr.h>
+#include <psp2/kernel/cpu.h>
+typedef struct {
+    unsigned *in,*out;
+    const unsigned *p1,*p2;
+    int iw,ih,ow,oh,first,last;
+} VitaTexJob;
+typedef struct {
+    SceUID thread,go,done;
+    VitaTexJob job;
+} VitaTexWorker;
+static VitaTexWorker texWorkers[2] __attribute__((aligned(64)));
+static int texWorkerCount,texWorkersInit;
+static void VitaTexRows(const VitaTexJob *j)
+{
+    int y,x,k;
+    for(y=j->first;y<j->last;++y){
+        const unsigned *a=j->in+j->iw*((4*y+1)*j->ih/(4*j->oh));
+        const unsigned *b=j->in+j->iw*((4*y+3)*j->ih/(4*j->oh));
+        for(x=0;x<j->ow;++x){
+            const byte *p=(const byte*)a+j->p1[x],*q=(const byte*)a+j->p2[x];
+            const byte *r=(const byte*)b+j->p1[x],*t=(const byte*)b+j->p2[x];
+            byte *o=(byte*)(j->out+y*j->ow+x);
+            for(k=0;k<4;++k)o[k]=(p[k]+q[k]+r[k]+t[k])>>2;
+        }
+    }
+}
+static int VitaTexThread(SceSize argc,void *arg)
+{
+    VitaTexWorker *w=*(VitaTexWorker**)arg;
+    for(;;){
+        if(sceKernelWaitSema(w->go,1,NULL)<0)return 0;
+        VitaTexRows(&w->job);
+        sceKernelSignalSema(w->done,1);
+    }
+}
+static void VitaTexInit(void)
+{
+    int masks[2]={SCE_KERNEL_CPU_MASK_USER_1,SCE_KERNEL_CPU_MASK_USER_2};
+    int i;
+    extern void VitaBootLog(const char *);
+    if(texWorkersInit)return;
+    texWorkersInit=1;
+    for(i=0;i<2;++i){
+        VitaTexWorker *w=&texWorkers[texWorkerCount];
+        w->go=sceKernelCreateSema("ETTexGo",0,0,1,NULL);
+        w->done=sceKernelCreateSema("ETTexDone",0,0,1,NULL);
+        w->thread=-1;
+        if(w->go>=0 && w->done>=0)
+            w->thread=sceKernelCreateThread("ETTexWorker",VitaTexThread,0x60,0x10000,0,masks[i],NULL);
+        if(w->thread>=0 && sceKernelGetThreadCpuAffinityMask(w->thread)==masks[i] &&
+           sceKernelStartThread(w->thread,sizeof(w),&w)>=0){++texWorkerCount;continue;}
+        if(w->thread>=0)sceKernelDeleteThread(w->thread);
+        if(w->go>=0)sceKernelDeleteSema(w->go);
+        if(w->done>=0)sceKernelDeleteSema(w->done);
+    }
+    VitaBootLog(texWorkerCount==2?"[CPU-bound] two persistent texture workers accepted":
+        texWorkerCount==1?"[CPU-bound] one persistent texture worker accepted":"[CPU-bound] texture workers unavailable; serial fallback");
+}
+static void ResampleTexture(unsigned *in,int iw,int ih,unsigned *out,int ow,int oh)
+{
+    unsigned p1[2048],p2[2048],step,frac;
+    int i,n=0,start=0;
+    VitaTexJob job={in,out,p1,p2,iw,ih,ow,oh,0,oh};
+    if(ow>2048 || ow<1 || oh<1){Ren_Drop("ResampleTexture: invalid dimensions");return;}
+    step=iw*0x10000u/ow;
+    frac=step>>2;for(i=0;i<ow;++i){p1[i]=4*(frac>>16);frac+=step;}
+    frac=3*(step>>2);for(i=0;i<ow;++i){p2[i]=4*(frac>>16);frac+=step;}
+    if(oh>=32 && ow*oh>=128*1024 && Cvar_VariableIntegerValue("r_vitaParallelTextures")){
+        VitaTexInit();n=texWorkerCount;
+        for(i=0;i<n;++i){
+            VitaTexWorker *w=&texWorkers[i];
+            w->job=job;w->job.first=start;w->job.last=(i+1)*oh/(n+1);
+            start=w->job.last;
+            sceKernelSignalSema(w->go,1);
+        }
+    }
+    job.first=start;VitaTexRows(&job);
+    for(i=0;i<n;++i)sceKernelWaitSema(texWorkers[i].done,1,NULL);
+}
+''' +s[end:]
+edit("src/rendererGLES/tr_image.c",vita35_resample)
+# NEON exact per-vertex conversion for MD3 xyz only; keep normal decoding
+# and scalar simulation untouched. Preserve the fourth tess lane.
+def vita35_vertices(s):
+    s='#include <arm_neon.h>\n'+s
+    a='''\t\t\toutXyz[0] = newXyz[0] * newXyzScale;
+\t\t\toutXyz[1] = newXyz[1] * newXyzScale;
+\t\t\toutXyz[2] = newXyz[2] * newXyzScale;'''
+    b='''            float32x4_t v=vmulq_n_f32(vcvtq_f32_s32(vmovl_s16(vld1_s16(newXyz))),newXyzScale);
+            vst1_f32(outXyz,vget_low_f32(v));
+            outXyz[2]=vgetq_lane_f32(v,2);'''
+    s=s.replace(a,b,1)
+    a='''\t\t\toutXyz[0] = oldXyz[0] * oldXyzScale + newXyz[0] * newXyzScale;
+\t\t\toutXyz[1] = oldXyz[1] * oldXyzScale + newXyz[1] * newXyzScale;
+\t\t\toutXyz[2] = oldXyz[2] * oldXyzScale + newXyz[2] * newXyzScale;'''
+    b='''            float32x4_t o=vmulq_n_f32(vcvtq_f32_s32(vmovl_s16(vld1_s16(oldXyz))),oldXyzScale);
+            float32x4_t v=vaddq_f32(o,vmulq_n_f32(vcvtq_f32_s32(vmovl_s16(vld1_s16(newXyz))),newXyzScale));
+            vst1_f32(outXyz,vget_low_f32(v));
+            outXyz[2]=vgetq_lane_f32(v,2);'''
+    return replace(s,a,b)
+edit("src/rendererGLES/tr_surface.c",vita35_vertices)
+# Avoid fast-math globally: network prediction and physics must retain
+# ordinary floating-point semantics.
+edit("Makefile",lambda s:s.replace("-ffast-math","-fno-fast-math"))
+for kind in ("ui","cgame","game"):
+    edit("src/"+kind+"/Makefile",lambda s:s.replace("-ffast-math","-fno-fast-math"))
+# Correct DMA position modulo the ring, submit 512 samples per hardware
+# block instead of 8192, and serialize short snapshots of the mixer ring.
+def vita35_audio(s):
+    s=replace(s,"#define AUDIOSIZE 16384","#define AUDIOSIZE 16384\n#define VITA_AUDIO_CHUNK 512")
+    s=replace(s,"static SceUID audio_tid = -1;","static SceUID audio_tid = -1, audio_lock=-1;\nstatic atomic_uint audio_pos;\nstatic short audio_block[VITA_AUDIO_CHUNK] __attribute__((aligned(64)));\nstatic unsigned long long paint_start;\nextern void VitaPerfAudio(unsigned);")
+    s=replace(s,"AUDIOSIZE / 2, SAMPLE_RATE, SCE_AUDIO_OUT_MODE_MONO","VITA_AUDIO_CHUNK, SAMPLE_RATE, SCE_AUDIO_OUT_MODE_MONO")
+    s=replace(s,'''		if (sceAudioOutOutput(chn, audiobuffer) < 0)
+			sceKernelDelayThread(10000);''',r'''        unsigned pos=atomic_load(&audio_pos);
+        if(sceKernelLockMutex(audio_lock,1,NULL)>=0){
+            memcpy(audio_block,(short*)audiobuffer+pos,sizeof(audio_block));
+            sceKernelUnlockMutex(audio_lock,1);
+        }else memset(audio_block,0,sizeof(audio_block));
+        if(sceAudioOutOutput(chn,audio_block)<0)sceKernelDelayThread(10000);
+        else atomic_store(&audio_pos,(pos+VITA_AUDIO_CHUNK)&(AUDIOSIZE/2-1));''')
+    s=replace(s,"\tdma.submission_chunk = 1;","\tdma.submission_chunk = VITA_AUDIO_CHUNK;")
+    s=replace(s,"\tif (!audiobuffer) return qfalse;",
+      "\tif (!audiobuffer) return qfalse;\n    audio_lock=sceKernelCreateMutex(\"ETAudioRing\",0,0,NULL);\n    if(audio_lock<0)goto failed;\n    atomic_store(&audio_pos,0);")
+    start=s.index("\tSceRtcTick tick;",s.index("int SNDDMA_GetDMAPos"))
+    end=s.index("\n}",start)
+    s=s[:start]+"    return (int)atomic_load(&audio_pos);"+s[end:]
+    s=replace(s,"failed:\n\tCom_Printf","failed:\n    if(audio_lock>=0){sceKernelDeleteMutex(audio_lock);audio_lock=-1;}\n\tCom_Printf")
+    s=replace(s,"\t\tfree(audiobuffer);","\t\tif(audio_lock>=0){sceKernelDeleteMutex(audio_lock);audio_lock=-1;}\n\t\tfree(audiobuffer);")
+    s=replace(s,"void SNDDMA_Submit(void)\n{\n}","void SNDDMA_Submit(void)\n{\n    if(audio_lock>=0){VitaPerfAudio((unsigned)(sceKernelGetProcessTimeWide()-paint_start));sceKernelUnlockMutex(audio_lock,1);}\n}")
+    s=replace(s,"void SNDDMA_BeginPainting (void)\n{\n}","void SNDDMA_BeginPainting (void)\n{\n    if(audio_lock>=0){sceKernelLockMutex(audio_lock,1,NULL);paint_start=sceKernelGetProcessTimeWide();}\n}")
+    return s
+edit("src/psp2/psp2_snd.c",vita35_audio)
+def vita35_pcm(s):
+    s='#include <arm_neon.h>\n'+s
+    a='\t\t\twhile (count--)\n\t\t\t{\n\t\t\t\tval = *p >> 8;'
+    b=r'''            /* 4 stereo paint pairs -> 4 mono PCM samples, exact
+               arithmetic right shift and saturating narrowing. */
+            if(step==2){
+                while(count>=4 && out_idx+4<=dma.samples){
+                    int32x4x2_t pair=vld2q_s32(p);
+                    vst1_s16(out+out_idx,vqmovn_s32(vshrq_n_s32(pair.val[0],8)));
+                    p+=8;count-=4;out_idx=(out_idx+4)&out_mask;
+                }
+            }
+\t\t\twhile (count--)
+\t\t\t{
+\t\t\t\tval = *p >> 8;'''
+    return replace(s,a,b)
+edit("src/client/snd_mix.c",vita35_pcm)
+
 print("Imported",len(applied),"Vita hunks; pending",len(rejected),"reconciliation; skipped",len(skipped),"nonplatform hunks.")
