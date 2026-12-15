@@ -1262,8 +1262,8 @@ static void VitaGrowBudget(void)
         (unsigned)rc,a>=0?(int)(before.size_user/1024):-1,b>=0?(int)(after.size_user/1024):-1);
     VitaBootLog(msg);
 }
-extern void VitaPerfFrame(void);
 int main(int argc, char **argv) {''')
+    s=replace(s,'int wolfet_main(SceSize argc, void *argv)', 'extern void VitaPerfFrame(void);\nint wolfet_main(SceSize argc, void *argv)')
     s=replace(s,'    VitaCleanupReport();','    VitaCleanupReport();\n    VitaGrowBudget();')
     s=replace(s,'\t\tCom_Frame( );','\t\tCom_Frame( );\n        VitaPerfFrame();')
     s=replace(s,'0, SCE_KERNEL_CPU_MASK_USER_0 | SCE_KERNEL_CPU_MASK_USER_1, NULL);',
@@ -1504,7 +1504,7 @@ edit("src/psp2/psp2_snd.c",vita35_audio)
 def vita35_pcm(s):
     s='#include <arm_neon.h>\n'+s
     a='\t\t\twhile (count--)\n\t\t\t{\n\t\t\t\tval = *p >> 8;'
-    b=r'''            /* 4 stereo paint pairs -> 4 mono PCM samples, exact
+    b='''            /* 4 stereo paint pairs -> 4 mono PCM samples, exact
                arithmetic right shift and saturating narrowing. */
             if(step==2){
                 while(count>=4 && out_idx+4<=dma.samples){
@@ -1518,5 +1518,8 @@ def vita35_pcm(s):
 \t\t\t\tval = *p >> 8;'''
     return replace(s,a,b)
 edit("src/client/snd_mix.c",vita35_pcm)
+# Reject literal escaped indentation in generated C before invoking GCC.
+for path in ("src/client/snd_mix.c","src/psp2/sys_main.c","src/psp2/vita_perf.c"):
+    assert not re.search(r"(?m)^\s*\\t",pathlib.Path(path).read_text()),path
 
 print("Imported",len(applied),"Vita hunks; pending",len(rejected),"reconciliation; skipped",len(skipped),"nonplatform hunks.")
